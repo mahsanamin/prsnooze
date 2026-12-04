@@ -80,6 +80,8 @@ test("Codex fresh and resumed runs use the non-interactive JSON interface", asyn
   assert.equal(args[0], "exec");
   assert.ok(args.includes("--json"));
   assert.ok(args.includes("--dangerously-bypass-approvals-and-sandbox"));
+  assert.ok(args.includes("--ignore-user-config"), "the host's config.toml is not read");
+  assert.ok(args.includes("--ignore-rules"));
   assert.equal(args.at(-1), "review now");
   assert.equal(freshEvents.find((event) => event.kind === "result").sessionId, "thread-abc");
 
@@ -87,6 +89,8 @@ test("Codex fresh and resumed runs use the non-interactive JSON interface", asyn
   args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
   assert.deepEqual(args.slice(0, 2), ["exec", "resume"]);
   assert.ok(args.includes("thread-abc"));
+  assert.ok(args.includes("--ignore-user-config"), "a resume runs under the same isolation");
+  assert.ok(args.includes("--ignore-rules"));
   assert.equal(args.at(-1), "verify fixes");
 });
 

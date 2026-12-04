@@ -205,6 +205,8 @@ function pushEvent(jobId, event) {
   if (event.kind === "system" && event.model) job.model = event.model;
   if (event.kind === "summary" && event.sessionId) job.sessionId = event.sessionId;
   if (event.kind === "summary") job.summary = event;
+  if (event.kind === "review_setup") job.reviewSetup = event.setup;
+  if (event.kind === "summary" && event.reviewSetup) job.reviewSetup = event.reviewSetup;
   if (event.kind === "failed") job.error = event.error;
   if (event.kind === "outcome_detected") job.outcome = event.outcome;
   if (event.kind === "skipped") {
@@ -223,6 +225,7 @@ function pushEvent(jobId, event) {
     event.kind === "phase" ||
     event.kind === "agent_started" ||
     event.kind === "claude_started" ||
+    event.kind === "review_setup" ||
     event.kind === "done" ||
     event.kind === "failed" ||
     event.kind === "summary"
@@ -244,6 +247,9 @@ const queue = new Queue(
       autoApprove: AUTO_APPROVE,
       confidenceThreshold: CONFIDENCE_THRESHOLD,
       skipIfAlreadyReviewed: SKIP_IF_ALREADY_REVIEWED,
+      // Read per job, so turning the setting on or off applies to the next
+      // review without a restart and never to one already running.
+      usePersonalReviewSkill: !!runtimeSettings.usePersonalReviewSkill,
     };
     return job.mode === "verify"
       ? runVerifyJob(job, helpers, cfg)
@@ -535,6 +541,7 @@ app.post("/api/settings", authorizeSettings, async (req, res) => {
         disabledProviders: req.body?.disabledProviders ?? runtimeSettings.disabledProviders,
         minUsageRemainingPct: req.body?.minUsageRemainingPct ?? runtimeSettings.minUsageRemainingPct,
         maxConcurrentReviews: req.body?.maxConcurrentReviews ?? runtimeSettings.maxConcurrentReviews,
+        usePersonalReviewSkill: req.body?.usePersonalReviewSkill ?? runtimeSettings.usePersonalReviewSkill,
         avatar: req.body?.avatarId ? { kind: "preset", id: req.body.avatarId } : runtimeSettings.avatar,
         mentionWatch: req.body?.mentionWatch && typeof req.body.mentionWatch === "object"
           ? { ...runtimeSettings.mentionWatch, ...req.body.mentionWatch }
