@@ -227,6 +227,15 @@
         </section>
 
         <section class="settings-section settings-controls">
+          <div class="settings-section-title">Review rules</div>
+          <label class="setting-row">
+            <span><b>Also use this host's personal review skill</b><small>Adds the review skill in this host's own skills folder, ranked below the project's skill.</small></span>
+            <input id="setting-personal-skill" type="checkbox" />
+          </label>
+          <div class="settings-help">Off by default, so a PR gets the same rules whichever host reviews it: the project's own review skill, or prsnooze's bundled one when the project has none.</div>
+        </section>
+
+        <section class="settings-section settings-controls">
           <div class="settings-section-title">GitHub mentions</div>
           <label class="setting-row">
             <span><b>Review PRs where I'm mentioned</b><small id="mention-watch-who">Checks open PRs for comments that @mention this host's GitHub account.</small></span>

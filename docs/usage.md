@@ -95,9 +95,20 @@ If the host's `claude` runs on an API key instead of a subscription there are no
 
 ## The model doing the reviewing is on screen
 
-Claude reviews use the host CLI's selected model, which the page reads from `/model`. Codex also uses its CLI default unless `CODEX_MODEL` is set. An explicit Codex model can be shown before a run; otherwise prsnooze records the concrete model from Codex's own session record when the review finishes.
+Reviews do not read the host user's own CLI settings (see "Same review on every host" below), so a personal default model in `~/.claude/settings.json` or `~/.codex/config.toml` does not apply to them. Set `CLAUDE_MODEL` or `CODEX_MODEL` to choose one; unset, each CLI uses its built-in default. The page reads the Claude model from `/model`, asked with the same flags and model a review uses. An explicit Codex model can be shown before a run; otherwise prsnooze records the concrete model from Codex's own session record when the review finishes.
 
-It's there because it's the shortest explanation of how a review reads: the same PR comes back very differently on Haiku than on Opus. Each finished review also keeps the model it actually ran on in its stats, so a review from last month still tells you what read that diff after the host has moved on to something else. Changing it is a host-side thing through the provider CLI or `CODEX_MODEL`, not a control on this page.
+It's there because it's the shortest explanation of how a review reads: the same PR comes back very differently on Haiku than on Opus. Each finished review also keeps the model it actually ran on in its stats, so a review from last month still tells you what read that diff after the host has moved on to something else. Changing it is a host-side thing through `CLAUDE_MODEL` or `CODEX_MODEL`, not a control on this page.
+
+## Same review on every host
+
+A review should depend on the PR, the project and prsnooze's own config, not on whose machine runs it. So each provider is started without the host user's personal setup:
+
+| Provider | Flags | Not loaded | Still loaded |
+|---|---|---|---|
+| Claude | `--setting-sources project,local --strict-mcp-config`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | the user's `CLAUDE.md`, user settings (default model, hooks, output style, enabled plugins), user skills and agents, MCP servers, auto memory | the reviewed repo's own `CLAUDE.md` and `.claude/` (in a trusted clone), subscription login, organization-managed settings |
+| Codex | `--ignore-user-config --ignore-rules` | `config.toml` (default model, profile, MCP servers, hooks), execpolicy rules | login from `CODEX_HOME`; also, because the Codex CLI has no flag for it, the user's `$CODEX_HOME/AGENTS.md` and user skills |
+
+A resume uses the same flags as the review it continues. Each review keeps a setup record (the **setup** line in its log): provider and CLI version, requested and used model, which skill ran and a hash of its text, whether the host's personal skill was on, and the isolation flags, including what the CLI could not isolate.
 
 ## What it does, step by step
 
@@ -160,11 +171,13 @@ If auth, payments or a migration really changed, the reducers are capped at −2
 
 ## Reviews follow your project's rules
 
-prsnooze looks for a review playbook in provider-specific project and user locations, then uses its bundled fallback:
+prsnooze looks for a review playbook in the project, then uses its bundled fallback:
 
-1. Claude: `<repo>/.claude/skills/review-pr/SKILL.md`, then the matching user-level path.
-2. Codex: `<repo>/.agents/skills/review-pr/SKILL.md` or `.codex/skills/review-pr/SKILL.md`, then matching user-level paths. Claude locations remain compatibility fallbacks.
+1. Claude: `<repo>/.claude/skills/review-pr/SKILL.md`.
+2. Codex: `<repo>/.agents/skills/review-pr/SKILL.md` or `.codex/skills/review-pr/SKILL.md`. Claude locations remain compatibility fallbacks.
 3. `skills/default-review/SKILL.md`, bundled here so there is always a floor.
+
+The host's own review skill (the same names under the home directory, for example `~/.claude/skills/review-pr/SKILL.md`) is not used unless the owner turns on **Also use this host's personal review skill** in instance settings. It is off by default, so the same PR gets the same rules whichever host reviews it. When it is on, it is ranked as described below.
 
 The legacy review-skill alias works at both levels too. The page shows which one ran, tagged `[project]` / `[user]` / `[bundled]`. To make reviews match how your team actually reviews, drop a `review-pr/SKILL.md` into your repo — nothing else to configure.
 
@@ -172,7 +185,7 @@ A project skill is read from the PR's **base** branch, not from the PR. A pull r
 
 ### The project's rules outrank the host's
 
-Reviews run on somebody's laptop, and that used to decide how strict they were: one playbook won, so a repo with its own rules threw the host's away, and a repo with none made the host's personal file the whole standard. Now both go into the prompt, ranked:
+This applies only when the owner has turned the personal review skill on. Then both go into the prompt, ranked:
 
 | | Governs |
 |---|---|
@@ -383,13 +396,14 @@ Everything has a working default. Copy `.env.example` to `.env` only if you want
 | `CONFIDENCE_THRESHOLD` | `80` | Drop findings below this confidence. `0` = show everything. |
 | `SKIP_IF_ALREADY_REVIEWED` | `true` | Don't re-review a commit you've already reviewed. |
 | `MANUAL_APPROVE_PASSWORD` | *unset* | Password for the manual **Approve PR** button (see below). Authorises the person; an open critical finding still refuses the approval. |
-| `PRSNOOZE_SETTINGS_PASSWORD` | *unset* | Separate password for changing the instance picture, locking intake, setting the plan-usage floor, and changing concurrency. Unset makes settings read-only. |
+| `PRSNOOZE_SETTINGS_PASSWORD` | *unset* | Separate password for changing the instance picture, locking intake, setting the plan-usage floor, changing concurrency, and turning the host's personal review skill on or off. Unset makes settings read-only. |
 | `PRSNOOZE_REMOTE_TOKEN` | *unset* | Optional shared secret for the `snooze` CLI's cross-instance API. Unset leaves it as open as the web page. |
 | `PRSNOOZE_HOME` | `~/.prsnooze` | Where clones, worktrees and review history live. |
 | `REVIEW_PROVIDERS` | `claude,codex` | Provider adapters to offer when their CLI is installed. |
 | `DEFAULT_REVIEW_PROVIDER` | `claude` | Initially selected reviewer. |
 | `CLAUDE_BIN` | `claude` | Path to the claude CLI, if it isn't on `PATH`. |
 | `CODEX_BIN` | `codex` | Path to the Codex CLI, if it isn't on `PATH`. |
+| `CLAUDE_MODEL` | *unset* | Optional model passed to Claude reviews with `--model`. Unset uses the Claude CLI's built-in default (reviews do not read the host's personal settings). |
 | `CODEX_MODEL` | *unset* | Optional model passed to Codex. Unset uses the Codex CLI default. |
 | `PRSNOOZE_GIT_TRANSPORT` | `https` | How git reaches GitHub. `https` uses the gh token, so no SSH key or agent is involved. `ssh` if your key can read repos your gh token can't. |
 | `KEEP_WORKTREES_ON_SUCCESS` | `false` | Keep the checkout after a successful review (for debugging). |
@@ -416,6 +430,10 @@ to remain. Claude reviews are always refused while the active model is Fable. Th
 guard fails closed if PRSnooze cannot confirm Claude's current model; a configured
 usage floor similarly fails closed when Claude cannot report its plan windows.
 Providers that do not expose plan telemetry are not measured against that floor.
+**Also use this host's personal review skill** (off by default) adds the
+host's own review skill under the project's, as described in "Reviews follow
+your project's rules". It applies from the next review; a running one keeps
+the rules it started with.
 
 These controls require `PRSNOOZE_SETTINGS_PASSWORD`, which is deliberately
 separate from `MANUAL_APPROVE_PASSWORD`. Saving a setting never grants permission

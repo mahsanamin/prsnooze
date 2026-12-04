@@ -50,6 +50,26 @@ adapter contract and AGY checklist are in `docs/provider-adapters.md`.
 Two things decide a review: the rules it runs under, and whether it may approve.
 Both used to depend on which developer's machine ran it. Keep them ranked.
 
+- A review depends on the PR, the project and PR Snooze's own config, not on the
+  host user's personal setup. Each provider adapter launches its CLI so that
+  user-level instructions, settings, hooks, plugins and MCP servers are not
+  loaded (`CLAUDE_ISOLATION_ARGS` in `lib/claude-runner.js`,
+  `CODEX_ISOLATION_ARGS` in `lib/providers/codex.js`), and a resume passes the
+  same flags. Never use a flag that drops subscription login (`--bare`) or the
+  reviewed repo's own CLAUDE.md (`--safe-mode`). Where a CLI cannot isolate
+  something, list it in the provider's `isolation.gaps`, which every job's setup
+  record carries. Do not claim isolation the CLI does not give.
+- A model is passed only when PR Snooze's config names one (`CLAUDE_MODEL`,
+  `CODEX_MODEL`). Otherwise the CLI default is used and the model the run
+  reports is recorded. The Fable check asks `/model` with the same flags and
+  model a review uses.
+- The host's personal review skill is OFF unless the owner turns on "Also use
+  this host's personal review skill" in instance settings
+  (`usePersonalReviewSkill`). Off: a project skill is used alone, and with no
+  project skill the bundled default is used. On: the rules below apply.
+- Every review persists `job.reviewSetup`: provider, CLI version, requested and
+  used model, skill source and content hash, whether the personal layer was on
+  and used, and the isolation flags and gaps. Old jobs without it still load.
 - The project's review skill governs review CONTENT and wins every disagreement.
   A host's user-level skill is a subordinate layer: it may add checks and be
   stricter, and it may never drop a check, lower a severity, or approve what the

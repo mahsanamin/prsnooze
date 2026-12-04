@@ -34,8 +34,10 @@ const settingMentionWatch = $("setting-mention-watch");
 const settingMentionInterval = $("setting-mention-interval");
 let mentionWatch = null;
 const settingAutoResume = $("setting-auto-resume");
+const settingPersonalSkill = $("setting-personal-skill");
 const settingAutoResumeInterval = $("setting-auto-resume-interval");
 let autoResume = null;
+let reviewRules = null;
 const notifyToggle = $("notify-toggle");
 const queueStatusEl = $("queue-status");
 const welcomeBanner = $("welcome-banner");
@@ -1592,6 +1594,7 @@ wireCheckNow("auto-resume-run", "/api/settings/auto-resume/run", (status) => { a
 function applyPublicSettings(data) {
   if (data?.mentionWatch) mentionWatch = data.mentionWatch;
   if (data?.autoResume) autoResume = data.autoResume;
+  if (data?.reviewRules) reviewRules = data.reviewRules;
   if (data?.mentionWatch || data?.autoResume) renderBackgroundStatus();
   if (data?.admission) instanceSettings = data.admission;
   if (data?.profile) instanceProfile = data.profile;
@@ -1668,7 +1671,7 @@ async function openSettings() {
   settingsPassword.value = "";
   settingsError.textContent = "Loading settings…";
   settingsError.hidden = false;
-  const controls = [settingAccepting, settingConcurrency, settingUsageFloor, settingMentionWatch, settingMentionInterval, settingAutoResume, settingAutoResumeInterval,
+  const controls = [settingAccepting, settingConcurrency, settingUsageFloor, settingPersonalSkill, settingMentionWatch, settingMentionInterval, settingAutoResume, settingAutoResumeInterval,
     avatarUploadButton, settingsPassword, settingsSave];
   controls.forEach((control) => { control.disabled = true; });
   avatarGrid.replaceChildren();
@@ -1706,6 +1709,7 @@ async function openSettings() {
   settingMentionWatch.checked = !!mentionWatch?.enabled;
   setIntervalSelect(settingMentionInterval, mentionWatch?.intervalMinutes);
   settingAutoResume.checked = !!autoResume?.enabled;
+  settingPersonalSkill.checked = !!reviewRules?.usePersonalReviewSkill;
   setIntervalSelect(settingAutoResumeInterval, autoResume?.intervalMinutes);
   settingsPassword.value = "";
   settingsError.hidden = true;
@@ -1825,6 +1829,7 @@ settingsForm?.addEventListener("submit", async (event) => {
         avatarDataUrl: pendingAvatarDataUrl,
         mentionWatch: { enabled: settingMentionWatch.checked, intervalMinutes: Number(settingMentionInterval.value) },
         autoResume: { enabled: settingAutoResume.checked, intervalMinutes: Number(settingAutoResumeInterval.value) },
+        usePersonalReviewSkill: settingPersonalSkill.checked,
       }),
     });
     const data = await response.json();
@@ -2191,6 +2196,23 @@ function entrySpec(ev) {
     // The subordinate layer is shown on the same line, because "which rules did
     // this review run under" is one answer, not two events to correlate.
     case "skill_resolved": { const tag = ev.source === "project" ? "project" : ev.source === "user" ? "user" : ev.source === "bundled" ? "bundled" : ""; const sub = ev.subordinate ? ` <span class="dim">+ ${escapeHtml(ev.subordinate.name || "")} (host's own, ranked below)</span>` : ""; return { cat: "ok", icon: "🧩", label: "skill", body: `<strong>${escapeHtml(ev.name || "")}</strong> <span class="tag">${escapeHtml(tag)}</span> <span class="dim">${escapeHtml(ev.pathDisplay || ev.path || "")}</span>${sub}` }; }
+    // What this run was launched with. One line for the headline facts, the
+    // rest (isolation flags, known gaps, skill hash) one click away.
+    case "review_setup": {
+      const st = ev.setup || {};
+      const model = st.modelRequested ? `model ${st.modelRequested}` : "CLI default model";
+      const personal = st.personalSkill?.enabled ? "personal skill on" : "personal skill off";
+      const lines = [
+        `provider: ${st.provider || "?"}${st.cliVersion ? ` (${st.cliVersion})` : ""}`,
+        `model requested: ${st.modelRequested || "none (CLI default)"}`,
+        st.skill ? `skill: ${st.skill.name} [${st.skill.source}] sha256 ${String(st.skill.sha256 || "").slice(0, 12)}` : "skill: none recorded",
+        `personal skill: ${st.personalSkill?.enabled ? "on" : "off"}${st.personalSkill?.used && st.personalSkill?.layer ? ` (used ${st.personalSkill.layer.name})` : ""}`,
+        `isolation flags: ${(st.isolation?.args || []).join(" ") || "none"}`,
+        ...((st.isolation?.env || []).length ? [`isolation env: ${st.isolation.env.join(", ")}`] : []),
+        ...((st.isolation?.gaps || []).map((gap) => `not isolated: ${gap}`)),
+      ];
+      return { cat: "info", icon: "⚙", label: "setup", body: `<span class="dim">${escapeHtml(`${st.provider || ""} ${st.cliVersion || ""} · ${model} · ${personal}${st.resumed ? " · resume" : ""}`)}</span> ${details("details", lines.join("\n"))}` };
+    }
     case "skill_missing": return { cat: "warn", icon: "🧩", label: "skill", body: `<strong>no project skill</strong> — generic review ${details("paths searched", (ev.attempted || []).join("\n"))}` };
     case "approval_policy": { const v = ev.autoApprove ? "eligible" : "disabled"; const mt = Array.isArray(ev.matchedTests) && ev.matchedTests.length > 0 ? ` <span class="tag">matched tests: ${ev.matchedTests.length}</span>` : ""; return { cat: "pr", icon: "🛂", label: "approval", body: `<strong>${escapeHtml(v)}</strong> <span class="dim">${escapeHtml(ev.reason || "")}</span>${mt}` }; }
     case "rubric": { const tier = ev.score <= 20 ? "approve" : ev.score > 60 ? "high-risk" : "comment"; const hits = Array.isArray(ev.hits) && ev.hits.length ? ` hits=[${ev.hits.map(escapeHtml).join(",")}]` : ""; const reds = Array.isArray(ev.reducers) && ev.reducers.length ? ` reducers=[${ev.reducers.map(escapeHtml).join(",")}]` : ""; const ver = Array.isArray(ev.verifiedBy) && ev.verifiedBy.length ? ` verified-by=[${ev.verifiedBy.map(escapeHtml).join(",")}]` : ""; return { cat: "pr", icon: "📊", label: "rubric", body: `<strong>${escapeHtml(tier)}</strong> <span class="dim">score=${ev.score}${hits}${reds}${ver}</span>` }; }
