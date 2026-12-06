@@ -233,6 +233,11 @@
             <input id="setting-personal-skill" type="checkbox" />
           </label>
           <div class="settings-help">Off by default, so a PR gets the same rules whichever host reviews it: the project's own review skill, or prsnooze's bundled one when the project has none.</div>
+          <label class="setting-row setting-textarea-row" for="setting-sensitive-paths">
+            <span><b>Extra sensitive paths</b><small>One pattern per line. A PR that changes a matching file is never approved automatically. These add to the built-in list (CI, CODEOWNERS, migrations, Dockerfiles, infrastructure, agent instructions, package-manager config), which always applies.</small></span>
+          </label>
+          <textarea id="setting-sensitive-paths" rows="4" spellcheck="false" placeholder="deploy/**&#10;*.pem"></textarea>
+          <details class="settings-help"><summary>Built-in sensitive paths</summary><code id="setting-sensitive-defaults"></code></details>
         </section>
 
         <section class="settings-section settings-controls">

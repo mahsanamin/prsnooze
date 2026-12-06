@@ -143,3 +143,79 @@ test("a pass with nothing to check does not stop later passes", async () => {
   assert.equal(resumer.status().lastRunAt, NOW + 60_000);
   assert.deepEqual(resumed, ["job-1"]);
 });
+
+// A push that leaves the diff unchanged has nothing new to review.
+
+function setupFp({ jobs, fingerprint, assessment = pushed("bbb") }) {
+  const resumed = [];
+  const persisted = [];
+  const resumer = createAutoResumer({
+    listJobs: () => jobs,
+    hasSession: (j) => !!j.sessionId,
+    assess: async () => assessment,
+    fingerprint,
+    resume: async (id, options) => { resumed.push({ id, options }); },
+    persist: (j) => persisted.push({ ...j }),
+    now: () => NOW,
+  });
+  return { resumer, resumed, persisted };
+}
+
+test("a push that leaves the diff unchanged is skipped, recorded, and not checked again", async () => {
+  const jobs = [job({ diffFingerprint: { id: "fp-1", headSha: "aaa" } })];
+  let calls = 0;
+  const { resumer, resumed } = setupFp({
+    jobs,
+    fingerprint: async () => { calls += 1; return { id: "fp-1", headSha: "bbb" }; },
+  });
+  const result = await resumer.pollOnce();
+  assert.equal(resumed.length, 0);
+  assert.equal(result.skipped.length, 1);
+  assert.equal(jobs[0].autoResumedAtSha, "bbb");
+  assert.equal(jobs[0].autoResumeSkip.sha, "bbb");
+  assert.match(jobs[0].autoResumeSkip.reason, /diff unchanged/);
+  assert.equal(resumer.status().lastSkipped.length, 1);
+  await resumer.pollOnce();
+  assert.equal(calls, 1, "a handled head is not fingerprinted again");
+});
+
+test("a real change after the review still resumes", async () => {
+  const jobs = [job({ diffFingerprint: { id: "fp-1", headSha: "aaa" } })];
+  const { resumer, resumed } = setupFp({ jobs, fingerprint: async () => ({ id: "fp-2", headSha: "bbb" }) });
+  await resumer.pollOnce();
+  assert.equal(resumed.length, 1);
+  assert.equal(jobs[0].autoResumeSkip, undefined);
+});
+
+test("an old job without a fingerprint resumes as before, without computing one", async () => {
+  const jobs = [job()];
+  let called = false;
+  const { resumer, resumed } = setupFp({ jobs, fingerprint: async () => { called = true; return { id: "x" }; } });
+  await resumer.pollOnce();
+  assert.equal(resumed.length, 1);
+  assert.equal(called, false);
+});
+
+test("a fingerprint that cannot be computed, or is for another head, resumes", async () => {
+  const failing = [job({ diffFingerprint: { id: "fp-1" } })];
+  const a = setupFp({ jobs: failing, fingerprint: async () => { throw new Error("fetch failed"); } });
+  await a.resumer.pollOnce();
+  assert.equal(a.resumed.length, 1);
+
+  const raced = [job({ diffFingerprint: { id: "fp-1" } })];
+  const b = setupFp({ jobs: raced, fingerprint: async () => ({ id: "fp-1", headSha: "ccc" }) });
+  await b.resumer.pollOnce();
+  assert.equal(b.resumed.length, 1, "a fingerprint of a newer head proves nothing about this one");
+});
+
+test("mention and manual resumes never consult the diff fingerprint", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const start = server.indexOf("async function resumeReviewJob(");
+  const end = server.indexOf("\n}\n", start);
+  assert.ok(start > 0 && end > start);
+  assert.doesNotMatch(server.slice(start, end), /fingerprint/i);
+  const mention = fs.readFileSync(path.join(__dirname, "..", "lib", "mention-watch.js"), "utf8");
+  assert.doesNotMatch(mention, /fingerprint/i);
+});

@@ -157,7 +157,9 @@ test("the personal review skill is off unless the owner turns it on", () => {
   assert.equal(normalizeSettings({}).usePersonalReviewSkill, false);
   assert.equal(normalizeSettings({ usePersonalReviewSkill: "yes" }).usePersonalReviewSkill, false);
   assert.equal(normalizeSettings({ usePersonalReviewSkill: true }).usePersonalReviewSkill, true);
-  assert.deepEqual(publicSettings(normalizeSettings({})).reviewRules, { usePersonalReviewSkill: false });
+  const rules = publicSettings(normalizeSettings({})).reviewRules;
+  assert.equal(rules.usePersonalReviewSkill, false);
+  assert.deepEqual(rules.sensitivePathPatterns, []);
 });
 
 test("only the settings password can turn the personal skill on, and it persists", async () => {

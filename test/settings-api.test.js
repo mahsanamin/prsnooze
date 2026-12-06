@@ -188,6 +188,24 @@ test("auto-resume is a settings-only control", async () => {
   assert.ok(body.autoResume.status);
 });
 
+test("extra sensitive paths are settings-only additions that cannot remove the defaults", async () => {
+  const anonymous = await save({ sensitivePathPatterns: ["deploy/**"] }, "wrong");
+  assert.equal(anonymous.status, 401);
+  const bad = await save({ sensitivePathPatterns: "deploy/**" });
+  assert.equal(bad.status, 400);
+  const saved = await save({ sensitivePathPatterns: ["deploy/**", " *.pem ", "CODEOWNERS", "deploy/**"] });
+  assert.equal(saved.status, 200);
+  const body = await saved.json();
+  assert.deepEqual(body.reviewRules.sensitivePathPatterns, ["deploy/**", "*.pem"]);
+  assert.ok(body.reviewRules.sensitivePathDefaults.includes(".github/workflows/**"));
+  const onDisk = JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8"));
+  assert.deepEqual(onDisk.sensitivePathPatterns, ["deploy/**", "*.pem"]);
+  // Clearing the extras leaves every default in place.
+  const cleared = await (await save({ sensitivePathPatterns: [] })).json();
+  assert.deepEqual(cleared.reviewRules.sensitivePathPatterns, []);
+  assert.ok(cleared.reviewRules.sensitivePathDefaults.includes("CODEOWNERS"));
+});
+
 test("provider toggles reject new and resumed reviews on browser and remote paths", async () => {
   for (const disabledProviders of [["claude"], ["codex"], ["claude", "codex"]]) {
     assert.equal((await save({ disabledProviders })).status, 200);

@@ -114,7 +114,7 @@ and could not stop an invented finding or an unearned approval.
   command that appears in this run's `tool_use` events and does more than read
   files.
 - The agent's verb is a request. `decideReview` posts `approve` only when the
-  run may approve (CI gate and any other gate), no critical/major finding
+  run may approve (CI gate, sensitive-path gate), no critical/major finding
   survived, no rule is broken or left unanswered, and a `verifiedBy` entry is
   a passing CI check or a command this run executed. Everything else posts as
   a comment with the reasons on `job.reviewDecision`. Do not let the agent's
@@ -170,6 +170,37 @@ approval. Reading the diff is not verification either.
 - The approval block requires named evidence (`verified-by=[...]`). The PR
   description, the author's measurements, another approval or a bot summary do
   not count. Do not loosen this into "CI is green, so approve".
+
+## Sensitive paths need a person
+
+- `applySensitivePathGate` in `lib/review-job.js` runs right after `applyCiGate`,
+  before the first review and before every resume. If any changed file matches
+  `lib/sensitive-paths.js` (CI config, CODEOWNERS, migrations, Dockerfiles,
+  infrastructure, agent instructions and review rules, package-manager config),
+  auto-approve is off for that run, the matches go on `job.sensitivePathGate`
+  and into `approval.withheld`, which the prompt's approval context shows.
+- It fails closed: a changed-file list that cannot be read, or that is shorter
+  than the PR's own file count (GitHub stops at 3000), withholds approval and
+  the job says why. A renamed file is matched under its old name too.
+- Matching ignores case so a doubtful match refuses. The owner may ADD patterns
+  in settings (`sensitivePathPatterns`, settings password); the defaults are
+  never stored there and cannot be removed.
+- There is no override except the forced-approval route, whose own gate
+  (`lib/approval-gate.js`) is unchanged. Do not add a flag or setting that turns
+  the defaults off.
+
+## Auto-resume skips unchanged diffs
+
+- Every review and resume records `job.diffFingerprint`: `git patch-id
+  --stable` of the diff from the merge base with `origin/<base>` to the head.
+  Failing to compute it never fails the review; the job just has none.
+- Before auto-resume follows up a new head it fingerprints the PR again. If it
+  matches (a base merge, an empty commit, a no-op rebase), it does not resume,
+  records `job.autoResumeSkip`, and marks that head handled
+  (`autoResumedAtSha`). No stored fingerprint, a lookup failure, or a
+  fingerprint of a different head resumes as before.
+- This skip applies to auto-resume only. A mention or a manual resume always
+  runs, because a person asked; do not add the check to `resumeReviewJob`.
 
 ## Cross-instance invariants
 

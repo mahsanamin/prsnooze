@@ -61,6 +61,7 @@ const github = require("../lib/github");
 const posts = () => (fs.existsSync(ghLog) ? fs.readFileSync(ghLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 let agentPostedOnGitHub = false;
 let ciConclusion = "success";
+let changedFiles = ["src/a.js"];
 Object.assign(github, {
   fetchPrMetadata: async () => ({
     owner: "o", repo: "r", number: 7, url: "https://github.com/o/r/pull/7", nameWithOwner: "o/r",
@@ -70,6 +71,7 @@ Object.assign(github, {
     prodAdditions: 1, prodDeletions: 1, prodFiles: 2, testAdditions: 0, testDeletions: 0, testFiles: 0,
   }),
   getSelfLogin: async () => "me",
+  fetchChangedFiles: async () => ({ ok: true, files: changedFiles }),
   fetchCiChecks: async () => ({ ok: true, checks: [{ name: "test", status: "completed", conclusion: ciConclusion }] }),
   fetchOwnPostsSince: async () => {
     const states = posts().map((p) => (p.event === "APPROVE" ? "APPROVED" : "COMMENTED"));
@@ -86,6 +88,7 @@ Object.assign(gitOps, {
     return { sha: HEAD, ref: HEAD };
   },
   removeWorktree: async () => {},
+  diffFingerprint: async () => ({ patchId: "p", files: 1 }),
 });
 const { runReviewJob, runVerifyJob } = require("../lib/review-job");
 
@@ -245,6 +248,19 @@ test("an approval is downgraded when CI did not pass", async () => {
     assert.match(job.reviewDecision.reasons.join(), /approval is off for this run: CI did not pass/);
   } finally {
     ciConclusion = "success";
+  }
+});
+
+test("an approval is downgraded when the PR changes a sensitive path", async () => {
+  changedFiles = ["src/a.js", ".github/workflows/ci.yml"];
+  try {
+    const { posted, job } = await run("review", fakeProvider({
+      write: () => ({ verb: "approve", body: "ok", rules: [{ file: "AGENTS.md", quote: "Never log a token.", status: "followed" }], verifiedBy: ["test"] }),
+    }));
+    assert.equal(posted[0].event, "COMMENT");
+    assert.match(job.reviewDecision.reasons.join(), /approval is off for this run/);
+  } finally {
+    changedFiles = ["src/a.js"];
   }
 });
 
