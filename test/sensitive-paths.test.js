@@ -206,3 +206,16 @@ test("a clean PR keeps auto-approve, and nothing is checked when auto-approve is
   });
   assert.equal(called, false);
 });
+
+test("a file list read while the PR head moved fails closed", () => {
+  const moved = changedFilesFromEntries([{ filename: "src/a.js" }], {
+    expectedCount: 1,
+    expectedHead: "aaaaaaa1",
+    headAfter: "bbbbbbb2",
+  });
+  assert.equal(moved.ok, false);
+  assert.match(moved.error, /head moved from aaaaaaa to bbbbbbb/);
+  assert.equal(sensitivePathGate(moved).ok, false);
+  const same = changedFilesFromEntries([{ filename: "src/a.js" }], { expectedHead: "aaa", headAfter: "aaa" });
+  assert.equal(same.ok, true);
+});

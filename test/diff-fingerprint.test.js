@@ -76,6 +76,27 @@ test("a real change moves the fingerprint", async () => {
   assert.notEqual((await fp(dir)).id, before.id);
 });
 
+test("a whitespace-only change moves the fingerprint", async () => {
+  const { dir, git, write } = makeRepo();
+  const before = await fp(dir);
+  write("app.js", "one\n  TWO\nthree\n");
+  git("commit", "-qam", "indent");
+  assert.notEqual((await fp(dir)).id, before.id);
+});
+
+test("a base change next to the PR's lines shifts line numbers without moving the fingerprint", async () => {
+  const { dir, git, write } = makeRepo();
+  write("app.js", "one\nTWO\nthree\n" + Array.from({ length: 20 }, (_, i) => `line${i}`).join("\n") + "\n");
+  git("commit", "-qam", "longer file");
+  const before = await fp(dir);
+  git("checkout", "-q", "main");
+  write("other.js", "a\nb\n");
+  git("commit", "-qam", "unrelated base change");
+  git("checkout", "-q", "feature");
+  git("merge", "-q", "--no-edit", "main");
+  assert.equal((await fp(dir)).id, before.id);
+});
+
 test("a failed fingerprint leaves the job without one instead of failing the review", async () => {
   const { dir } = makeRepo();
   const job = {};
