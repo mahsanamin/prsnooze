@@ -12,7 +12,7 @@ const execFileP = promisify(execFile);
 const { v4: uuidv4 } = require("uuid");
 
 const { Queue } = require("./lib/queue");
-const { runReviewJob, runVerifyJob } = require("./lib/review-job");
+const { runReviewJob, runVerifyJob, fingerprintCurrentPr } = require("./lib/review-job");
 const { createProvider, discoverProvidersSync, providerIds } = require("./lib/providers");
 const { parsePrUrl, getSelfLogin, fetchPrState, fetchResumeSignals, assessResumability, resumeGate, fetchApprovalSignals } = require("./lib/github");
 const { assessForcedApproval } = require("./lib/approval-gate");
@@ -164,6 +164,9 @@ const autoResumer = createAutoResumer({
   hasSession: (job) => !!reviewSessionId(job),
   prState: (prUrl) => prStateStore.get(prUrl),
   assess: (job) => assessJobResume(job),
+  // Lets auto-resume skip a push that leaves the diff unchanged. Mentions and
+  // manual resumes never consult it.
+  fingerprint: (job) => fingerprintCurrentPr(job.prUrl, { reposDir: REPOS_DIR }),
   resume: (jobId, options) => resumeReviewJob(jobId, options),
   persist: (job) => persistJob(job),
   onChange: () => broadcastSettings(),
@@ -250,6 +253,8 @@ const queue = new Queue(
       // Read per job, so turning the setting on or off applies to the next
       // review without a restart and never to one already running.
       usePersonalReviewSkill: !!runtimeSettings.usePersonalReviewSkill,
+      // The owner's extra sensitive-path patterns. The defaults always apply.
+      sensitivePathPatterns: runtimeSettings.sensitivePathPatterns || [],
     };
     return job.mode === "verify"
       ? runVerifyJob(job, helpers, cfg)
@@ -534,6 +539,10 @@ app.post("/api/settings", authorizeSettings, async (req, res) => {
       || req.body.disabledProviders.some((id) => typeof id !== "string" || !PROVIDERS.has(id)))) {
       return res.status(400).json({ error: "Disabled providers must be a list of configured provider IDs." });
     }
+    const extraPaths = req.body?.sensitivePathPatterns;
+    if (extraPaths !== undefined && !(Array.isArray(extraPaths) && extraPaths.every((p) => typeof p === "string"))) {
+      return res.status(400).json({ error: "Sensitive paths must be a list of patterns." });
+    }
     const next = normalizeSettings(
       {
         ...runtimeSettings,
@@ -542,6 +551,7 @@ app.post("/api/settings", authorizeSettings, async (req, res) => {
         minUsageRemainingPct: req.body?.minUsageRemainingPct ?? runtimeSettings.minUsageRemainingPct,
         maxConcurrentReviews: req.body?.maxConcurrentReviews ?? runtimeSettings.maxConcurrentReviews,
         usePersonalReviewSkill: req.body?.usePersonalReviewSkill ?? runtimeSettings.usePersonalReviewSkill,
+        sensitivePathPatterns: req.body?.sensitivePathPatterns ?? runtimeSettings.sensitivePathPatterns,
         avatar: req.body?.avatarId ? { kind: "preset", id: req.body.avatarId } : runtimeSettings.avatar,
         mentionWatch: req.body?.mentionWatch && typeof req.body.mentionWatch === "object"
           ? { ...runtimeSettings.mentionWatch, ...req.body.mentionWatch }
@@ -583,7 +593,7 @@ app.post("/api/settings/auto-resume/run", authorizeSettings, async (_req, res) =
     return res.status(409).json({ error: "Turn on auto-resume and save before checking.", code: "AUTO_RESUME_OFF" });
   }
   const result = await autoResumer.pollOnce();
-  res.json({ resumed: result?.resumed || [], status: autoResumer.status() });
+  res.json({ resumed: result?.resumed || [], skipped: result?.skipped || [], status: autoResumer.status() });
 });
 
 // Queue one review. Shared by the browser route and the remote API so the two

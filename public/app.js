@@ -35,6 +35,7 @@ const settingMentionInterval = $("setting-mention-interval");
 let mentionWatch = null;
 const settingAutoResume = $("setting-auto-resume");
 const settingPersonalSkill = $("setting-personal-skill");
+const settingSensitivePaths = $("setting-sensitive-paths");
 const settingAutoResumeInterval = $("setting-auto-resume-interval");
 let autoResume = null;
 let reviewRules = null;
@@ -1532,6 +1533,8 @@ function backgroundStatusText(task, { listKey, noun }) {
   if (st.lastRunAt) {
     const count = (st[listKey] || []).filter((item) => item.at === st.lastRunAt).length;
     parts.push(`Last checked ${time(st.lastRunAt)}, ${noun} ${count} review${count === 1 ? "" : "s"}.`);
+    const unchanged = (st.lastSkipped || []).filter((item) => item.at === st.lastRunAt).length;
+    if (unchanged) parts.push(`Skipped ${unchanged} push${unchanged === 1 ? "" : "es"} that left the diff unchanged.`);
   } else if (task?.enabled) {
     parts.push("Not checked yet.");
   }
@@ -1671,7 +1674,7 @@ async function openSettings() {
   settingsPassword.value = "";
   settingsError.textContent = "Loading settings…";
   settingsError.hidden = false;
-  const controls = [settingAccepting, settingConcurrency, settingUsageFloor, settingPersonalSkill, settingMentionWatch, settingMentionInterval, settingAutoResume, settingAutoResumeInterval,
+  const controls = [settingAccepting, settingConcurrency, settingUsageFloor, settingPersonalSkill, settingSensitivePaths, settingMentionWatch, settingMentionInterval, settingAutoResume, settingAutoResumeInterval,
     avatarUploadButton, settingsPassword, settingsSave];
   controls.forEach((control) => { control.disabled = true; });
   avatarGrid.replaceChildren();
@@ -1710,6 +1713,8 @@ async function openSettings() {
   setIntervalSelect(settingMentionInterval, mentionWatch?.intervalMinutes);
   settingAutoResume.checked = !!autoResume?.enabled;
   settingPersonalSkill.checked = !!reviewRules?.usePersonalReviewSkill;
+  settingSensitivePaths.value = (reviewRules?.sensitivePathPatterns || []).join("\n");
+  $("setting-sensitive-defaults").textContent = (reviewRules?.sensitivePathDefaults || []).join("  ");
   setIntervalSelect(settingAutoResumeInterval, autoResume?.intervalMinutes);
   settingsPassword.value = "";
   settingsError.hidden = true;
@@ -1830,6 +1835,7 @@ settingsForm?.addEventListener("submit", async (event) => {
         mentionWatch: { enabled: settingMentionWatch.checked, intervalMinutes: Number(settingMentionInterval.value) },
         autoResume: { enabled: settingAutoResume.checked, intervalMinutes: Number(settingAutoResumeInterval.value) },
         usePersonalReviewSkill: settingPersonalSkill.checked,
+        sensitivePathPatterns: settingSensitivePaths.value.split("\n").map((line) => line.trim()).filter(Boolean),
       }),
     });
     const data = await response.json();

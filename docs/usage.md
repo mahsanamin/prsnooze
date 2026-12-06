@@ -140,10 +140,11 @@ For the same reason prsnooze marks its own clones under `~/.prsnooze/repos/` as 
 Auto-approve (`AUTO_APPROVE=true`, the default) fires only when **all** of these hold:
 
 1. Every CI check on the reviewed commit has finished, at least one passed, and none failed. prsnooze checks this itself before the review starts. If CI is red, still running, missing, or cannot be read, that run can comment but not approve.
-2. The reviewer can name a passing check, or a command it ran, that actually exercised the changed code. The PR description, the author's measurements and other people's approvals do not count. If the one check that would test the change was skipped, it comments and says what is still unverified.
-3. The reviewer found no critical and no major issues.
-4. Its **risk score** for the diff is ≤ 20.
-5. Nothing in the diff looks like a real behaviour change in a scary place.
+2. The PR changes no sensitive path. prsnooze checks this itself before the review starts, on the first review and on every resume. The built-in list covers CI configuration (`.github/workflows/**`, `.gitlab-ci.yml`, `Jenkinsfile`, and similar), `CODEOWNERS`, database migrations (`**/migrations/**`, `*.sql`), `Dockerfile*`, infrastructure (`*.tf`, `*.tfvars`, Helm and Kubernetes folders), agent instructions and review rules (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `CONTRIBUTING.md`, `SKILL.md`, `.claude/`, `.agents/`, `.codex/`, `.cursor/`, Copilot instructions, PR templates) and package-manager config (`.npmrc`, `.yarnrc*`, `.pnpmfile.cjs`, `bunfig.toml`, `pnpm-workspace.yaml`). A renamed file counts under its old name too. If the changed-file list cannot be read in full, the run is treated the same as a match. The matched paths are saved on the review and given to the reviewer. The owner can add patterns in settings under **Review rules → Extra sensitive paths** (one per line, `**` for any folders, a pattern without `/` matches a file name at any depth). The built-in list cannot be removed. A person can still approve such a PR with the Approve button.
+3. The reviewer can name a passing check, or a command it ran, that actually exercised the changed code. The PR description, the author's measurements and other people's approvals do not count. If the one check that would test the change was skipped, it comments and says what is still unverified.
+4. The reviewer found no critical and no major issues.
+5. Its **risk score** for the diff is ≤ 20.
+6. Nothing in the diff looks like a real behaviour change in a scary place.
 
 Who asked for the review does not matter here. A review queued from the browser, from a colleague's `snooze` CLI, or by a mention goes through the same checks.
 
@@ -237,6 +238,7 @@ On each check it looks at this host's reviews from the last 14 days, the newest 
 - New commits are the only trigger. A reply on the PR without a push is left for you to resume by hand.
 - The normal resume rules decide. Approved, merged and closed PRs are skipped, a review with no saved session is skipped, and intake lock, provider switches and the usage floor still apply. A refused resume is tried again on the next check.
 - Each pushed commit is followed up once. If the author pushes again later, it follows up again.
+- A push that leaves the PR's diff unchanged is not followed up: merging the base branch in ("Update branch"), an empty commit, or a rebase that changes nothing. prsnooze compares a fingerprint of the diff (from the merge base to the head) with the one saved at the last review, and saves the skip and its reason on the review. A review saved before fingerprints existed, or one whose fingerprint cannot be worked out, is followed up as usual. A mention or a manual resume always runs.
 - The resumed review shows that auto-resume asked for it. The settings panel shows when the last check ran, how many reviews it resumed, when the next one is due, and any error.
 
 ### Send a message into a finished review

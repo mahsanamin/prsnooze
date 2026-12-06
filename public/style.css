@@ -543,6 +543,8 @@ body::after {
 .setting-row b { color: var(--text); font-size: 13px; }
 .setting-row small { color: var(--faint); font-size: 11px; line-height: 1.4; }
 .setting-row input[type="checkbox"] { width: 19px; height: 19px; accent-color: var(--accent); flex: 0 0 auto; }
+#setting-sensitive-paths { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 9px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--panel); color: var(--text); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+#setting-sensitive-defaults { display: block; margin-top: 4px; white-space: normal; word-break: break-word; }
 .setting-row select, .setting-row input[type="number"] { min-width: 112px; padding: 7px 9px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--panel); color: var(--text); }
 .number-suffix { position: relative; flex: 0 0 auto; }
 .number-suffix input { width: 112px; padding-right: 43px !important; }
