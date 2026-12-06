@@ -237,6 +237,17 @@ test("a proof line is removed when the command never ran, and the reason is kept
   assert.match(v.proofs[0].reason, /does not appear/);
 });
 
+test("a command that only reads files is not kept as proof, even though it ran", () => {
+  for (const proof of ["git show HEAD:auth.js | nl -ba", "cat src/a.js", "grep -n token src/a.js && wc -l src/a.js"]) {
+    const v = check(
+      { findings: [{ severity: "major", path: "src/a.js", line: 11, text: "`src/a.js:11` — token is logged.", proof }] },
+      { toolCommands: [proof] },
+    );
+    assert.doesNotMatch(v.review.body, /Reproduced with/, proof);
+    assert.match(v.proofs[0].reason, /only reads files/);
+  }
+});
+
 test("a proof line the agent typed into the body itself is removed", () => {
   const v = check({ body: "- `src/a.js:11` — token is logged. **Fix:** x\n  Reproduced with: `rm -rf /`" });
   assert.doesNotMatch(v.review.body, /Reproduced with/);
