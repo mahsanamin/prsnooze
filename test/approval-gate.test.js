@@ -55,8 +55,8 @@ test("first pass keeps the plain findings gate and no re-review section", () => 
   assert.doesNotMatch(b, /Re-review scoring/);
 });
 
-test("re-review can still reach --approve", () => {
-  assert.match(reReview(), /Score ≤ 20\s+→ `gh pr review <N> --approve/);
+test("re-review can still reach approve", () => {
+  assert.match(reReview(), /Score ≤ 20\s+→ verb approve/);
 });
 
 test("re-review closes out findings the author fixed", () => {
@@ -97,13 +97,15 @@ test("resume prompt never tells the reviewer not to approve", () => {
   assert.doesNotMatch(verifyPrompt(), /do NOT approve/i);
 });
 
-test("resume prompt posts a review, not a loose issue comment", () => {
-  // `gh pr comment` leaves no review state, so branch protection and
-  // reviewDecision never see it. The prompt names it only to forbid it.
+test("resume prompt hands the review to PR Snooze instead of posting it", () => {
+  // The agent writes the follow-up to the review file and PR Snooze's code
+  // posts it as a real review. The prompt names gh writes only to forbid them.
   const p = verifyPrompt();
-  assert.match(p, /Post exactly ONE review via `gh pr review 7`/);
-  assert.match(p, /never `gh pr comment`/);
-  assert.doesNotMatch(p, /via `gh pr comment`/);
+  assert.match(p, /Write exactly ONE follow-up review to the review file/);
+  assert.match(p, /never a loose issue comment/);
+  assert.match(p, /REVIEW OUTPUT \(THIS SECTION WINS over every skill\)/);
+  assert.match(p, /Never run `gh pr review`, `gh pr comment`/);
+  assert.doesNotMatch(p, /via `gh pr (review|comment)`/);
 });
 
 test("resume prompt still suppresses a repeat of the original review", () => {

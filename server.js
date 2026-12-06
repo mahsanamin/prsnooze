@@ -226,6 +226,8 @@ function pushEvent(jobId, event) {
     event.kind === "agent_started" ||
     event.kind === "claude_started" ||
     event.kind === "review_setup" ||
+    event.kind === "review_validated" ||
+    event.kind === "review_posted" ||
     event.kind === "done" ||
     event.kind === "failed" ||
     event.kind === "summary"

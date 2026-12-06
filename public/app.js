@@ -94,6 +94,7 @@ const PHASES = [
   { key: "syncing_repo", label: "sync" },
   { key: "creating_worktree", label: "worktree" },
   { key: "reviewing", label: "review" },
+  { key: "posting", label: "post" },
   { key: "cleanup", label: "finish" },
 ];
 const phaseIndex = (p) => PHASES.findIndex((x) => x.key === p);
@@ -2217,6 +2218,51 @@ function entrySpec(ev) {
     case "approval_policy": { const v = ev.autoApprove ? "eligible" : "disabled"; const mt = Array.isArray(ev.matchedTests) && ev.matchedTests.length > 0 ? ` <span class="tag">matched tests: ${ev.matchedTests.length}</span>` : ""; return { cat: "pr", icon: "🛂", label: "approval", body: `<strong>${escapeHtml(v)}</strong> <span class="dim">${escapeHtml(ev.reason || "")}</span>${mt}` }; }
     case "rubric": { const tier = ev.score <= 20 ? "approve" : ev.score > 60 ? "high-risk" : "comment"; const hits = Array.isArray(ev.hits) && ev.hits.length ? ` hits=[${ev.hits.map(escapeHtml).join(",")}]` : ""; const reds = Array.isArray(ev.reducers) && ev.reducers.length ? ` reducers=[${ev.reducers.map(escapeHtml).join(",")}]` : ""; const ver = Array.isArray(ev.verifiedBy) && ev.verifiedBy.length ? ` verified-by=[${ev.verifiedBy.map(escapeHtml).join(",")}]` : ""; return { cat: "pr", icon: "📊", label: "rubric", body: `<strong>${escapeHtml(tier)}</strong> <span class="dim">score=${ev.score}${hits}${reds}${ver}</span>` }; }
     case "outcome_detected": return { cat: "ok", icon: "🏁", label: "outcome", body: `<strong>${escapeHtml(outcomeLabel(ev.outcome))}</strong>` };
+    // The project's own rule files, read by PR Snooze from the base branch.
+    case "project_rules": {
+      const files = Array.isArray(ev.files) ? ev.files : [];
+      const omitted = Array.isArray(ev.omitted) ? ev.omitted : [];
+      const lines = [
+        ...files.map((f) => `included: ${f.path} (${f.bytes} bytes)`),
+        ...omitted.map((o) => `left out: ${o.path} (${o.bytes} bytes): ${o.reason}`),
+      ];
+      const head = files.length ? `${files.length} file(s) from ${ev.ref || "base"}` : `none found on ${ev.ref || "base"}`;
+      return { cat: omitted.length ? "warn" : "info", icon: "📜", label: "rules", body: `<span class="dim">${escapeHtml(head)}${omitted.length ? ` · ${omitted.length} left out` : ""}</span>${lines.length ? " " + details("files", lines.join("\n")) : ""}` };
+    }
+    // Every rule answer, what was dropped and why, and the approve/comment call.
+    case "review_validated": {
+      const answers = Array.isArray(ev.ruleAnswers) ? ev.ruleAnswers : [];
+      const drops = Array.isArray(ev.drops) ? ev.drops : [];
+      const proofs = Array.isArray(ev.proofs) ? ev.proofs : [];
+      const dec = ev.decision || {};
+      const verb = dec.post === false ? "post nothing" : dec.verb || "?";
+      const ruleLines = answers.map((r) => `[${r.status}] ${r.file}: "${r.quote}"${r.note ? ` (${r.note})` : ""}`);
+      if (Array.isArray(dec.unansweredRuleFiles)) for (const f of dec.unansweredRuleFiles) ruleLines.push(`[unanswered] ${f}`);
+      const dropLines = drops.map((x) => {
+        const it = x.item || {};
+        const where = it.path ? `${it.path}:${it.line}` : it.file || "";
+        return `${x.kind} ${where}: ${x.reason}\n    ${String(it.text || it.body || it.quote || "").slice(0, 300)}`;
+      });
+      const proofLines = proofs.map((p) => `${p.kept ? "kept" : "removed"}: ${p.command}${p.reason ? ` (${p.reason})` : ""}`);
+      const why = Array.isArray(dec.reasons) && dec.reasons.length ? dec.reasons.join("; ") : "";
+      const bits = [
+        `<strong>${escapeHtml(verb)}</strong>`,
+        dec.requestedVerb && dec.requestedVerb !== dec.verb ? `<span class="dim">agent asked: ${escapeHtml(dec.requestedVerb)}</span>` : "",
+        why ? `<span class="dim">${escapeHtml(why)}</span>` : "",
+        ruleLines.length ? details(`project rules (${answers.length})`, ruleLines.join("\n")) : "",
+        dropLines.length ? details(`dropped, not posted (${drops.length})`, dropLines.join("\n"), true) : "",
+        proofLines.length ? details("proof lines", proofLines.join("\n")) : "",
+        ev.moved ? `<span class="tag">${ev.moved} moved into body</span>` : "",
+      ].filter(Boolean);
+      return { cat: drops.length ? "warn" : "pr", icon: "🧪", label: "checked", body: bits.join(" ") };
+    }
+    case "review_posted": {
+      if (!ev.posted) return { cat: "warn", icon: "📭", label: "post", body: `<strong>nothing posted</strong> <span class="dim">${escapeHtml(ev.reason || "")}</span>` };
+      const link = ev.url && /^https:\/\/github\.com\//.test(ev.url) ? ` <a href="${escapeHtml(ev.url)}" target="_blank" rel="noopener">view</a>` : "";
+      const moved = ev.headMovedTo ? ` <span class="dim">head moved to ${escapeHtml(String(ev.headMovedTo).slice(0, 7)) } during the run</span>` : "";
+      return { cat: "ok", icon: "📮", label: "post", body: `<strong>${escapeHtml(ev.verb === "approve" ? "approved" : "commented")}</strong> <span class="dim">on ${escapeHtml(String(ev.commitId || "").slice(0, 7))} · ${ev.inlineComments || 0} inline</span>${moved}${link}` };
+    }
+    case "review_file_invalid": return { cat: "err", icon: "📭", label: "review file", body: `<strong>nothing posted</strong> ${details("why", (ev.errors || []).join("\n"), true)}` };
     case "skipped": return { cat: "warn", icon: "↪", label: "skipped", body: `<strong>${escapeHtml(ev.message || skipReasonText(ev.reason))}</strong>${ev.detail ? ` <span class="dim">${escapeHtml(ev.detail)}</span>` : ""}` };
     case "system": return { cat: "sys", icon: "•", label: "session", body: `<span class="dim">${(ev.sessionId || "").slice(0, 8)}${ev.model ? " · " + escapeHtml(ev.model) : ""}</span>` };
     case "assistant_text": return { cat: "think", icon: "💭", label: "", body: escapeHtml(ev.text || "") };

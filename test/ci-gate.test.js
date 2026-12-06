@@ -64,5 +64,5 @@ test("an approval must carry its reasons, never an empty body or LGTM", () => {
   const b = approvalBlock({ autoApprove: true, matchedTests: [], ci: { passed: ["test"], skipped: [] } }).join("\n");
   assert.match(b, /Never approve with\s+an empty body, "LGTM"/);
   for (const line of ["**Change:**", "**Checked:**", "**Verified by:**", "**Risk:**"]) assert.ok(b.includes(line), line);
-  assert.match(b, /post `--comment` and say what is missing/);
+  assert.match(b, /use verb comment and say what is missing/);
 });

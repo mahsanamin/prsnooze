@@ -91,7 +91,8 @@ test("the floor reads the repo's docs from the base, not from the PR", () => {
   // relax the standard it is being reviewed against.
   const p = prompt({ ...developerSkill, subordinate: null });
   assert.match(p, /Read them from the BASE, not from the working tree/);
-  assert.match(p, /git show origin\/<base>:AGENTS\.md/);
+  assert.match(p, /are in\s+the PROJECT RULES section/);
+  assert.match(p, /git show origin\/<base>:<path>/);
 });
 
 test("the floor is not imposed on a project skill or the bundled default", () => {
