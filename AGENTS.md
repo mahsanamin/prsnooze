@@ -139,7 +139,9 @@ approval. Reading the diff is not verification either.
   and into `approval.withheld`, which the prompt's approval context shows.
 - It fails closed: a changed-file list that cannot be read, or that is shorter
   than the PR's own file count (GitHub stops at 3000), withholds approval and
-  the job says why. A renamed file is matched under its old name too.
+  the job says why. GitHub lists files for the PR's current head, so the head
+  is read again after the list and a head that moved fails closed too. A
+  renamed file is matched under its old name too.
 - Matching ignores case so a doubtful match refuses. The owner may ADD patterns
   in settings (`sensitivePathPatterns`, settings password); the defaults are
   never stored there and cannot be removed.
@@ -149,9 +151,11 @@ approval. Reading the diff is not verification either.
 
 ## Auto-resume skips unchanged diffs
 
-- Every review and resume records `job.diffFingerprint`: `git patch-id
-  --stable` of the diff from the merge base with `origin/<base>` to the head.
-  Failing to compute it never fails the review; the job just has none.
+- Every review and resume records `job.diffFingerprint`: a SHA-256 of the
+  exact diff from the merge base with `origin/<base>` to the head, with only
+  hunk-header line numbers and `index` blob ids blanked. Keep whitespace in it
+  (do not switch to `git patch-id`, which ignores whitespace that YAML and
+  Python depend on). Failing to compute it never fails the review.
 - Before auto-resume follows up a new head it fingerprints the PR again. If it
   matches (a base merge, an empty commit, a no-op rebase), it does not resume,
   records `job.autoResumeSkip`, and marks that head handled
