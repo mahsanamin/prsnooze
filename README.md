@@ -4,7 +4,8 @@
 
 Run PRSnooze on your computer or a trusted team machine. Paste a PR link, choose
 Claude or Codex, and watch the review run. The agent reads the code in a separate
-checkout, follows the project's review rules, and posts its findings to GitHub.
+checkout and follows the project's review rules. PRSnooze then checks its findings
+against the code and posts one review to GitHub with your `gh` login.
 
 Already have a teammate running it? Use the **`snooze` CLI** to find an available
 reviewer, submit a PR, and resume the review after fixes. You don't need to run
@@ -22,7 +23,8 @@ your own server or install either AI provider for that.
 - **Review without leaving your terminal.** Add several PRSnooze servers, see which has capacity, and choose where to send work.
 - **Follow the review live.** See commands, findings, and the final result in the browser.
 - **Continue after fixes.** Resume a saved review with the same provider and session.
-- **Use your project's rules.** PRSnooze reads repository review skills and guidance, with a bundled fallback when none exists.
+- **Use your project's rules.** PRSnooze reads repository review skills and the repo's `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` from the PR's base branch, with a bundled fallback skill when none exists. The review answers each rule that applies.
+- **Only findings that hold up get posted.** A finding on a file or line that does not exist, or one quoting a rule the project never wrote, is dropped before posting and listed in the job view.
 - **Get reviews by being mentioned.** Turn on the mention watch in settings and PRSnooze reviews PRs where a teammate @mentions you in a comment, checking every 5 minutes by default.
 - **Follow up automatically.** Turn on auto-resume and PRSnooze re-checks its own review when the author pushes new commits, to see whether the comments were addressed.
 - **Talk to a finished review.** The owner can send a message into a review's session, such as "if everything is fixed, go ahead and approve".
@@ -121,7 +123,8 @@ not `localhost`. Allow access only from your trusted network.
 Paste an **open GitHub PR URL**, choose the provider if both are enabled, and
 click **Review PR**. Watch the result in the page and follow its link to GitHub.
 Low-risk, clean PRs may receive an approval, but only when CI on the reviewed
-commit has passed and a passing check actually exercised the change. To require comments only from
+commit has passed and a passing check actually exercised the change. PRSnooze makes that
+call itself after the review, not the agent. To require comments only from
 automated reviews, set `AUTO_APPROVE=false` in `.env` before starting.
 
 Keep this terminal open. Press **Ctrl+C** to stop it.

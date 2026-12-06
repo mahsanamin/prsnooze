@@ -6,8 +6,10 @@ a rule genuinely belongs to one CLI.
 ## What this project does
 
 PR Snooze accepts a GitHub pull-request URL, prepares an isolated worktree,
-runs a selected coding-agent CLI, streams its activity to the browser, and
-lets that agent post one GitHub review using the host's `gh` identity.
+runs a selected coding-agent CLI, and streams its activity to the browser. The
+agent writes the review it would post to a file; PR Snooze's code checks that
+file and posts one GitHub review using the host's `gh` identity. PR Snooze has
+no GitHub identity of its own.
 
 This is security-sensitive automation. The provider runs without interactive
 approval prompts or a sandbox. Do not weaken the network warning, GitHub
@@ -18,6 +20,10 @@ identity safeguards, worktree isolation, or review policy.
 - `server.js` owns HTTP/WebSocket APIs, persistence, and provider discovery.
 - `lib/queue.js` owns concurrency and cancellation.
 - `lib/review-job.js` owns the provider-neutral review lifecycle.
+- `lib/project-rules.js` reads the project's rule files from the base.
+- `lib/review-output.js` owns the review-file schema, the drop rules, proof
+  lines and the approve-vs-comment decision (pure, fully tested).
+- `lib/post-review.js` reads the review file and posts it through `gh`.
 - `lib/providers/` owns CLI-specific commands and event normalization.
 - `lib/skill-resolver.js` owns provider-specific skill locations.
 - `public/` renders only the normalized event and provider contracts.
@@ -79,10 +85,46 @@ Both used to depend on which developer's machine ran it. Keep them ranked.
   project skill is exempt on purpose: a repo may set its own bar, including a
   lower one. The floor exists for the machine-dependent case, not to overrule a
   repo.
-- Read the repo's own `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING.md` from the
-  base revision, for the same reason the project skill is read from the base.
+- PR Snooze's code reads the repo's own `AGENTS.md` / `CLAUDE.md` /
+  `CONTRIBUTING.md` from the base revision (root, plus parent folders of
+  changed files, vendored/generated folders skipped) and inlines them, for the
+  same reason the project skill is read from the base. A file goes in whole or
+  is left out whole, with a note in the prompt and on the job; never cut one.
+  No prompt or skill may tell the agent to read them from the working tree.
 - A skill may move the approve-vs-comment answer one way only. Stricter is
   honoured, looser is ignored. Do not make this symmetric "for consistency".
+
+## The agent writes, PR Snooze's code posts
+
+The agent used to post with `gh pr review`, so PR Snooze only saw the result
+and could not stop an invented finding or an unearned approval.
+
+- On every run, fresh or resumed (button, auto-resume, mention), the agent is
+  told never to write to GitHub and to write its review as JSON to
+  `<worktreesDir>/<jobId>.review.json`. The REVIEW OUTPUT block outranks every
+  skill on this one point; the rest of a project skill stays in force.
+- The file is untrusted input. `parseReviewFile` rejects the whole file on any
+  schema error. Missing or invalid: post nothing, fail the job with
+  `REVIEW_FILE_INVALID`, keep the summary and session so it can be resumed.
+- Before posting, drop a finding whose path or line does not exist at the
+  reviewed commit, or whose quoted rule is not in the named base file. Move an
+  inline comment outside the diff into the body; do not drop it. Store every
+  dropped item with its reason on the job (`reviewDrops`). Never post one.
+- A "Reproduced with" line is added by PR Snooze's code only, and only for a
+  command that appears in this run's `tool_use` events and does more than read
+  files.
+- The agent's verb is a request. `decideReview` posts `approve` only when the
+  run may approve (CI gate and any other gate), no critical/major finding
+  survived, no rule is broken or left unanswered, and a `verifiedBy` entry is
+  a passing CI check or a command this run executed. Everything else posts as
+  a comment with the reasons on `job.reviewDecision`. Do not let the agent's
+  verb or its body override this.
+- Post exactly one review, with `commit_id` set to the reviewed SHA, even when
+  the head moved during the run (log it). If the agent posted anyway, post
+  nothing more. Verb `none`, or a comment whose every item was dropped, posts
+  nothing.
+- The `APPROVAL:` line in the final text is still parsed into `job.rubric` for
+  display and for old jobs. It decides nothing.
 
 ## Forced approval
 

@@ -22,8 +22,22 @@ The adapter translates native CLI output into these stable events:
 - one final `result`, including the resumable session ID and usage when known;
 - `stderr` for diagnostic output.
 
+Every shell command the agent runs must arrive as a `tool_use` event with
+`tool: "Bash"` and the command in `full.command`. PR Snooze's code checks a
+finding's "Reproduced with" line and the approval's `verifiedBy` evidence
+against those commands, and uses them to notice an agent that posted to
+GitHub itself. An adapter that hides commands makes every proof line and
+command-based verification fail.
+
+`run(options)` receives `reviewFile` (where the agent must write its review)
+and `projectRules` (the base rule files) and passes both to the shared prompt
+builder. The agent never posts: the shared job runner reads that file after
+the run and posts the review through the host's `gh`.
+
 The shared job runner owns PR resolution, git worktrees, review policy,
-GitHub reconciliation, cleanup, persistence, cancellation, and resuming. The
+reading the project's rule files from the base, validating and posting the
+review file, GitHub reconciliation, cleanup, persistence, cancellation, and
+resuming. The
 browser learns available providers from `/api/config`, so it needs no new
 provider-specific branch.
 

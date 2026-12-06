@@ -122,14 +122,26 @@ sequenceDiagram
   U->>P: paste PR URL
   P->>G: read the PR (gh pr view)
   P->>P: clone/fetch, git worktree add at the PR head
+  P->>P: read AGENTS.md, CLAUDE.md, CONTRIBUTING.md from the base
   P->>C: review this diff, using this project's rules
   C-->>U: live activity, streamed to the page
-  C->>G: post the review
+  C->>P: write the review to a file (no GitHub writes)
+  P->>P: check it against the reviewed commit, decide approve or comment
+  P->>G: post one review on the reviewed commit (host's gh login)
   P->>G: confirm what was actually posted
   P->>P: remove the worktree
 ```
 
-Because it reviews inside a real checkout of your repo, repository guidance such as `CLAUDE.md` and `AGENTS.md` is available to the selected provider.
+The agent never posts. It writes the review it would have posted to a JSON file next to the worktree, and prsnooze's own code reads that file, checks it, and posts one review with the host's `gh` login, pinned to the exact commit that was reviewed. If the PR head moves during the run, the review still goes on the reviewed commit and the log says so. A missing or invalid file means nothing is posted and the job ends with an error; the agent's final message stays on the job. The same happens on a resume, whether it came from the button, auto-resume or a mention.
+
+Before posting, prsnooze drops anything it cannot back up, and the job view lists each dropped item with the reason:
+
+- a finding on a file that does not exist at the reviewed commit, or on a line past the end of that file;
+- a finding that quotes a project rule the base copy of that file does not contain (whitespace and markdown emphasis are ignored when matching).
+
+An inline comment on a line outside the PR's diff, which GitHub would reject, is moved into the review body instead of being dropped. When the agent says it reproduced a problem with a test or command, the finding gets one small line, such as "Reproduced with: `npm test -- auth`". prsnooze keeps that line only when the command really ran in this session and does more than read files; otherwise it removes the line and records why. Findings without proof look the same as before.
+
+Because it reviews inside a real checkout of your repo, the selected provider can see the repo's own `CLAUDE.md` and `AGENTS.md` too. Those working-tree copies are the PR's version, so the prompt says the base copies prsnooze supplies win.
 
 The worktree is checked out at **the PR's head commit**, so a file the reviewer opens is the code as proposed, and the `file:line` links in the review point at lines that actually exist there. prsnooze does that fetch and checkout itself before the selected provider starts, and tells the reviewer not to move the checkout. With Claude, a `permissions.ask` rule in the reviewed repo still refuses that action because a headless run has nobody to answer it.
 
@@ -144,6 +156,8 @@ Auto-approve (`AUTO_APPROVE=true`, the default) fires only when **all** of these
 3. The reviewer found no critical and no major issues.
 4. Its **risk score** for the diff is ≤ 20.
 5. Nothing in the diff looks like a real behaviour change in a scary place.
+
+The reviewer's "approve" is only a request. prsnooze's code makes the final call after the run and posts a comment instead when any of these is true: approval is off for the run (CI or config), a critical or major finding survived its checks, a project rule is answered as broken, a base rule file has no verified answer, or none of the `verifiedBy` entries is a passing CI check or a command it saw the reviewer run. The job records which reason applied.
 
 Who asked for the review does not matter here. A review queued from the browser, from a colleague's `snooze` CLI, or by a mention goes through the same checks.
 
@@ -183,6 +197,12 @@ The legacy review-skill alias works at both levels too. The page shows which one
 
 A project skill is read from the PR's **base** branch, not from the PR. A pull request that rewrites the review playbook is reviewed by the old one.
 
+### The project's own rule files
+
+prsnooze also reads `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` from the base branch and puts them in the prompt: the ones at the repo root, plus the same names in every parent folder of a changed file. Vendored, generated and dependency folders (`node_modules`, `vendor`, `dist`, `build`, `generated` and similar) are skipped. Together they get a 48 KB budget. Each file goes in whole or is left out whole, never cut in half, and a left-out file is named in the prompt and on the job.
+
+The reviewer answers each rule that applies to the change as broken, followed or not relevant, quoting the rule and its file. The posted review shows only the broken ones, as normal findings. The job view shows every answer (the **checked** line in the log). A rule file with no verified answer turns approval off for that run.
+
 ### The project's rules outrank the host's
 
 This applies only when the owner has turned the personal review skill on. Then both go into the prompt, ranked:
@@ -191,7 +211,7 @@ This applies only when the owner has turned the personal review skill on. Then b
 |---|---|
 | The project's `review-pr/SKILL.md` | Review content. Wins every disagreement. |
 | The host's own `~/.claude/skills/review-pr/SKILL.md` | A layer on top. It can add checks and be stricter. It cannot drop a check, lower a severity, or approve what the project's rules would comment on. |
-| prsnooze's floor | Runs whenever a personal skill is in play: correctness, security, regressions and tests get checked, a real finding keeps its severity, and the repo's own `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING.md` (read from the base) outrank a personal preference. A project skill is exempt — a repo is allowed to set its own bar. |
+| prsnooze's floor | Runs whenever a personal skill is in play: correctness, security, regressions and tests get checked, a real finding keeps its severity, and the repo's own `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING.md` (read from the base and included in the prompt) outrank a personal preference. A project skill is exempt, because a repo is allowed to set its own bar. |
 
 Approval is the one place a personal skill is allowed an opinion, in one direction. A skill that says *comment* where the score says approve is followed. A skill that says *approve* where the score says comment is ignored. Strictest answer wins.
 
