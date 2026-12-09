@@ -16,6 +16,9 @@ const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 const { once } = require("node:events");
+// The model check creates its private probe folder under PRSNOOZE_HOME. Keep
+// it out of the real home for every test in this file.
+process.env.PRSNOOZE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "prsnooze-test-"));
 
 const { parseModel, getModel, resetModelCache } = require("../lib/claude-model");
 
