@@ -3,6 +3,6 @@
   "private": true,
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.336",
-    "@openai/codex": "0.167.2"
+    "@openai/codex": "0.174.0"
   }
 }
