@@ -105,6 +105,10 @@ REVIEW_PROVIDERS=codex
 DEFAULT_REVIEW_PROVIDER=codex
 ```
 
+Codex reviews read your own `~/.codex/AGENTS.md` unless you give them a
+separate Codex home with `CODEX_REVIEW_HOME`. See
+[A separate Codex home for reviews](docs/usage.md#a-separate-codex-home-for-reviews).
+
 Using nvm? Run `nvm install` and `nvm use` inside this folder before `npm ci`.
 The repo also includes `.tool-versions` for asdf and mise; configure your
 manager's Node.js plugin or backend first, then run `asdf install` or `mise install`.

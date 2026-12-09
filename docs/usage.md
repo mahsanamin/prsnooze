@@ -106,7 +106,22 @@ A review should depend on the PR, the project and prsnooze's own config, not on 
 | Provider | Flags | Not loaded | Still loaded |
 |---|---|---|---|
 | Claude | `--setting-sources project,local --strict-mcp-config`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | the user's `CLAUDE.md`, user settings (default model, hooks, output style, enabled plugins), user skills and agents, MCP servers, auto memory | the reviewed repo's own `CLAUDE.md` and `.claude/` (in a trusted clone), subscription login, organization-managed settings |
-| Codex | `--ignore-user-config --ignore-rules` | `config.toml` (default model, profile, MCP servers, hooks), execpolicy rules | login from `CODEX_HOME`; also, because the Codex CLI has no flag for it, the user's `$CODEX_HOME/AGENTS.md` and user skills |
+| Codex | `--ignore-user-config --ignore-rules` | `config.toml` (default model, profile, MCP servers, hooks), execpolicy rules | login from `CODEX_HOME`; also, because the Codex CLI has no flag for it, the user's `$CODEX_HOME/AGENTS.md` and user skills, unless `CODEX_REVIEW_HOME` is set (below) |
+
+The page's Claude model check runs from a private folder prsnooze owns, `<PRSNOOZE_HOME>/claude-probe` (mode 0700, emptied before each check), not from the shared temp folder, where another local user could plant project settings for it to load. If that folder is a link, is owned by someone else, or cannot be made private and empty, the model shows as unavailable and Fable protection refuses new reviews.
+
+### A separate Codex home for reviews
+
+Codex has no flag that skips `$CODEX_HOME/AGENTS.md` or the skills in it, so by default a Codex review still follows the host person's own `~/.codex/AGENTS.md`. To stop that, give reviews their own Codex home:
+
+```sh
+mkdir -m 700 -p ~/.prsnooze/codex-home
+CODEX_HOME=~/.prsnooze/codex-home codex login
+```
+
+then set `CODEX_REVIEW_HOME=~/.prsnooze/codex-home` in `.env` and restart. Every Codex review, resume, model lookup and the preflight login check then run with `CODEX_HOME` set to that folder. Preflight checks the login there and prints the login command if it is missing. prsnooze never copies anything from your own `~/.codex` into it, so keep it empty apart from the login.
+
+The setup record shows whether a review used the separate home (not where it is). Its isolation gaps then list only what that folder really holds: an `AGENTS.md` or skills you put there. Your `~/.agents/skills` is still listed as a gap when it has skills, because Codex reads that folder whatever `CODEX_HOME` says. A review's Codex session is stored in the home it ran with, so after you turn the setting on, off, or point it somewhere else, older Codex reviews can no longer be resumed: run a fresh review instead.
 
 A resume uses the same flags as the review it continues. Each review keeps a setup record (the **setup** line in its log): provider and CLI version, requested and used model, which skill ran and a hash of its text, whether the host's personal skill was on, and the isolation flags, including what the CLI could not isolate.
 
@@ -427,6 +442,7 @@ Everything has a working default. Copy `.env.example` to `.env` only if you want
 | `CODEX_BIN` | `codex` | Path to the Codex CLI, if it isn't on `PATH`. |
 | `CLAUDE_MODEL` | *unset* | Optional model passed to Claude reviews with `--model`. Unset uses the Claude CLI's built-in default (reviews do not read the host's personal settings). |
 | `CODEX_MODEL` | *unset* | Optional model passed to Codex. Unset uses the Codex CLI default. |
+| `CODEX_REVIEW_HOME` | *unset* | Optional separate Codex home for every Codex review, resume, model lookup and preflight, so your own `~/.codex/AGENTS.md` and skills stay out of reviews. Log in there once with `CODEX_HOME=<folder> codex login`. Unset keeps today's behavior. See "A separate Codex home for reviews". |
 | `PRSNOOZE_GIT_TRANSPORT` | `https` | How git reaches GitHub. `https` uses the gh token, so no SSH key or agent is involved. `ssh` if your key can read repos your gh token can't. |
 | `KEEP_WORKTREES_ON_SUCCESS` | `false` | Keep the checkout after a successful review (for debugging). |
 | `PRSNOOZE_TRUST_CLONES` | `true` | Mark prsnooze's own clones as trusted workspaces in `~/.claude.json`, so the reviewed repo's `.claude/` is honored. `false` = never touch that file. |

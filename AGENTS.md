@@ -65,10 +65,27 @@ Both used to depend on which developer's machine ran it. Keep them ranked.
   reviewed repo's own CLAUDE.md (`--safe-mode`). Where a CLI cannot isolate
   something, list it in the provider's `isolation.gaps`, which every job's setup
   record carries. Do not claim isolation the CLI does not give.
+- Codex has no flag to skip `$CODEX_HOME/AGENTS.md` or its skills, so with the
+  default home its two `CODEX_KNOWN_GAPS` are always reported. `CODEX_REVIEW_HOME`
+  (opt-in, unset by default) gives every Codex run, resume, model lookup and
+  preflight `CODEX_HOME=<that folder>`, wired through the provider adapter only.
+  With it set, the gaps list only what that folder really holds (an `AGENTS.md`,
+  `AGENTS.override.md` or skills; Codex's bundled `skills/.system` does not
+  count), plus `~/.agents/skills` whenever it has skills, because Codex reads that
+  whatever `CODEX_HOME` says. PR Snooze's code never copies anything from the
+  person's `~/.codex` into it. `reviewSetup.separateHome` records the choice as
+  a flag; `job.providerHome` stores a hash of the folder, and a resume whose home
+  setting changed since is refused (`HOME_CHANGED`, no `force`), because the
+  session lives in the other home. A job without the field ran on the default.
 - A model is passed only when PR Snooze's config names one (`CLAUDE_MODEL`,
   `CODEX_MODEL`). Otherwise the CLI default is used and the model the run
   reports is recorded. The Fable check asks `/model` with the same flags and
-  model a review uses.
+  model a review uses, from a private folder PR Snooze's code owns
+  (`<PRSNOOZE_HOME>/claude-probe`, `lib/private-dir.js`): a real folder, owned by
+  this user, mode 0700, emptied before each check. Never run a provider CLI from
+  the shared temp folder: the isolation flags still load project settings, so
+  another local user could plant hooks there. A folder that cannot be confirmed
+  safe makes the model unavailable, so the Fable guard fails closed.
 - The host's personal review skill is OFF unless the owner turns on "Also use
   this host's personal review skill" in instance settings
   (`usePersonalReviewSkill`). Off: a project skill is used alone, and with no
