@@ -31,7 +31,8 @@ exit 0
 
 process.env.PRSNOOZE_HOME = home;
 process.env.REVIEW_PROVIDERS = "claude,codex";
-process.env.CODEX_BIN = "/bin/true";
+// `true` from PATH: macOS has no /bin/true, only /usr/bin/true.
+process.env.CODEX_BIN = "true";
 process.env.CLAUDE_BIN = fakeClaude;
 process.env.PRSNOOZE_SETTINGS_PASSWORD = "settings-secret";
 const { start, jobs } = require("../server");
