@@ -13,7 +13,7 @@ const { v4: uuidv4 } = require("uuid");
 
 const { Queue } = require("./lib/queue");
 const { runReviewJob, runVerifyJob, fingerprintCurrentPr } = require("./lib/review-job");
-const { createProvider, discoverProvidersSync, providerIds } = require("./lib/providers");
+const { createProvider, discoverProvidersSync, homeMismatch, providerIds } = require("./lib/providers");
 const { parsePrUrl, getSelfLogin, fetchPrState, fetchResumeSignals, assessResumability, resumeGate, fetchApprovalSignals } = require("./lib/github");
 const { assessForcedApproval } = require("./lib/approval-gate");
 const { loadIdentity, shortId } = require("./lib/instance-identity");
@@ -466,7 +466,7 @@ app.get("/api/model", async (_req, res) => {
   const providerId = String(_req.query.provider || DEFAULT_REVIEW_PROVIDER).toLowerCase();
   const provider = PROVIDERS.get(providerId);
   const data = provider?.getModel
-    ? await provider.getModel({ bin: provider.bin, model: provider.model })
+    ? await provider.getModel({ bin: provider.bin, model: provider.model, home: provider.home || null })
     : { ok: false, reason: provider ? "unsupported-by-provider" : "unknown-provider" };
   res.set("Cache-Control", "no-store");
   if (!data.ok && data.detail) {
@@ -934,6 +934,10 @@ async function resumeReviewJob(jobId, { force = false, requestedBy = null, owner
   }
   const provider = PROVIDERS.get(job.provider || "claude");
   if (!provider) throw httpError(400, "the review provider is no longer available", "UNKNOWN_PROVIDER");
+  // The session lives in the CLI home the review ran with. If that setting
+  // changed since, no resume can find it, and `force` cannot change that.
+  const homeChanged = homeMismatch(job, provider);
+  if (homeChanged) throw httpError(409, homeChanged, "HOME_CHANGED");
   await enforceAdmission(provider);
   // Don't burn a provider session on a PR that's already approved or untouched
   // since the last look — but that's advice, not a veto: `force` overrides it,

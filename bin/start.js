@@ -177,7 +177,7 @@ async function runPreflight() {
       ...(provider.checkAuth
         ? [{
             name: `${provider.label} is logged in`,
-            run: () => provider.checkAuth({ bin: provider.bin }),
+            run: () => provider.checkAuth({ bin: provider.bin, home: provider.home || null }),
             hint: provider.authHint,
             required,
           }]
@@ -334,6 +334,7 @@ function configuredProviders() {
     const env = { ...process.env };
     env[def.binEnv] = envSetting(def.binEnv, def.defaultBin);
     if (def.modelEnv) env[def.modelEnv] = envSetting(def.modelEnv, "");
+    if (def.homeEnv) env[def.homeEnv] = envSetting(def.homeEnv, "");
     return createProvider(id, env);
   }).filter(Boolean);
 }
