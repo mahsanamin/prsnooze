@@ -484,3 +484,14 @@ test("a failed post is not sent again when GitHub shows it landed, or cannot say
   await assert.rejects(postWithRetry(flaky(calls), { delays: [1, 1], landed: async () => false }), /502/);
   assert.equal(calls.n, 3);
 });
+
+test("the owner's allowed origins open the socket behind a proxy that replaces the host", () => {
+  const { sameOriginSocket, parseAllowedOrigins } = require("../lib/same-origin");
+  const extra = parseAllowedOrigins(" https://snooze.example.com , snooze.lan:8443 ");
+  const headers = { host: "127.0.0.1:8284" };
+  assert.equal(sameOriginSocket("https://snooze.example.com", headers), false);
+  assert.equal(sameOriginSocket("https://snooze.example.com", headers, extra), true);
+  assert.equal(sameOriginSocket("http://snooze.lan:8443", headers, extra), true);
+  assert.equal(sameOriginSocket("https://evil.example", headers, extra), false);
+  assert.deepEqual(parseAllowedOrigins(undefined), []);
+});

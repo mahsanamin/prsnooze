@@ -61,6 +61,8 @@ const github = require("../lib/github");
 const posts = () => (fs.existsSync(ghLog) ? fs.readFileSync(ghLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 let agentPostedOnGitHub = false;
 let agentPostedState = "COMMENTED";
+const CLEAR_SIGNALS = { ok: true, state: "OPEN", headRefOid: "", reviewDecision: null, latestReviews: [], threads: [], reviews: [] };
+let approvalSignals = CLEAR_SIGNALS;
 let ciConclusion = "success";
 let changedFiles = ["src/a.js"];
 Object.assign(github, {
@@ -72,6 +74,7 @@ Object.assign(github, {
     prodAdditions: 1, prodDeletions: 1, prodFiles: 2, testAdditions: 0, testDeletions: 0, testFiles: 0,
   }),
   getSelfLogin: async () => "me",
+  fetchApprovalSignals: async () => approvalSignals,
   fetchChangedFiles: async () => ({ ok: true, files: changedFiles }),
   fetchCiChecks: async () => ({ ok: true, checks: [{ name: "test", status: "completed", conclusion: ciConclusion }] }),
   fetchOwnPostsSince: async () => {
@@ -395,3 +398,54 @@ test("when the head moves during the run, the review is posted on the reviewed c
 });
 
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+// ── other reviewers' open items ─────────────────────────────────────────────
+
+async function approveWith(signals) {
+  approvalSignals = signals;
+  try {
+    return await run("review", fakeProvider({ write: () => APPROVAL }));
+  } finally {
+    approvalSignals = CLEAR_SIGNALS;
+  }
+}
+
+test("an approval goes through when nobody else has anything open", async () => {
+  const { posted } = await approveWith(CLEAR_SIGNALS);
+  assert.equal(posted[0].event, "APPROVE");
+});
+
+test("another reviewer's requested changes turns the approval into a comment", async () => {
+  const { posted, job } = await approveWith({ ...CLEAR_SIGNALS, reviewDecision: "CHANGES_REQUESTED", latestReviews: [{ state: "CHANGES_REQUESTED", author: "sara" }] });
+  assert.equal(posted[0].event, "COMMENT");
+  assert.match(job.reviewDecision.reasons.join(), /@sara requested changes/);
+});
+
+test("another reviewer's unresolved critical thread turns the approval into a comment", async () => {
+  const { posted, job } = await approveWith({
+    ...CLEAR_SIGNALS,
+    threads: [{ isResolved: false, path: "src/a.js", line: 4, comments: [{ body: "Critical: this drops the auth check.", author: "sara" }] }],
+  });
+  assert.equal(posted[0].event, "COMMENT");
+  assert.match(job.reviewDecision.reasons.join(), /unresolved critical thread from @sara/);
+});
+
+test("this host's own earlier findings, resolved threads and nits do not hold the approval", async () => {
+  const { posted } = await approveWith({
+    ...CLEAR_SIGNALS,
+    headRefOid: HEAD,
+    threads: [
+      { isResolved: false, path: "src/a.js", line: 4, comments: [{ body: "Critical: this drops the auth check.", author: "me" }, { body: "Fixed in the last push, thanks.", author: "a" }] },
+      { isResolved: true, path: "src/a.js", line: 9, comments: [{ body: "Critical: SQL injection.", author: "sara" }] },
+      { isResolved: false, path: "src/a.js", line: 2, comments: [{ body: "nit: rename this.", author: "sara" }] },
+    ],
+    reviews: [{ state: "COMMENTED", body: "### Critical\n- src/a.js:4 drops the auth check", author: "me", commitOid: HEAD }],
+  });
+  assert.equal(posted[0].event, "APPROVE");
+});
+
+test("an approval is held when other reviewers' items cannot be read", async () => {
+  const { posted, job } = await approveWith({ ok: false, error: "HTTP 502" });
+  assert.equal(posted[0].event, "COMMENT");
+  assert.match(job.reviewDecision.reasons.join(), /could not be read/);
+});

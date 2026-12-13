@@ -14,7 +14,7 @@ const { v4: uuidv4 } = require("uuid");
 const { Queue } = require("./lib/queue");
 const { runReviewJob, runVerifyJob, fingerprintCurrentPr } = require("./lib/review-job");
 const { createProvider, discoverProvidersSync, homeMismatch, providerIds } = require("./lib/providers");
-const { sameOriginSocket } = require("./lib/same-origin");
+const { sameOriginSocket, parseAllowedOrigins } = require("./lib/same-origin");
 const { parsePrUrl, getSelfLogin, fetchPrState, fetchResumeSignals, assessResumability, resumeGate, fetchApprovalSignals } = require("./lib/github");
 const { assessForcedApproval } = require("./lib/approval-gate");
 const { loadIdentity, shortId } = require("./lib/instance-identity");
@@ -1235,6 +1235,9 @@ function broadcastSettings() {
   }
 }
 
+const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.PRSNOOZE_ALLOWED_ORIGINS);
+const refusedOrigins = new Set();
+
 function attachWebSocket(srv) {
   const w = new WebSocketServer({
     server: srv,
@@ -1242,7 +1245,19 @@ function attachWebSocket(srv) {
     maxPayload: 64 * 1024,
     // A browser lets any website open a WebSocket to this host, and the socket
     // sends every job snapshot. Take a browser connection only from this page.
-    verifyClient: ({ origin, req }) => sameOriginSocket(origin, req.headers),
+    verifyClient: ({ origin, req }) => {
+      if (sameOriginSocket(origin, req.headers, ALLOWED_ORIGINS)) return true;
+      // Said once per origin: behind a proxy that replaces the host name this
+      // is the page itself, and the owner needs to know which setting fixes it.
+      if (!refusedOrigins.has(origin) && refusedOrigins.size < 50) {
+        refusedOrigins.add(origin);
+        console.warn(
+          `[prsnooze] refused a live-updates connection from ${origin} (Host: ${req.headers.host || "none"}). ` +
+            `If that is this page behind a reverse proxy, set PRSNOOZE_ALLOWED_ORIGINS=${origin} or have the proxy pass the Host header on.`,
+        );
+      }
+      return false;
+    },
   });
   w.on("connection", (client) => {
     // Sync the newcomer immediately with the current list.

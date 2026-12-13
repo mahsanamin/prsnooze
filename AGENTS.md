@@ -174,6 +174,11 @@ and could not stop an invented finding or an unearned approval.
   neither is found and the body still names the file, nothing is posted and
   the job fails with `REVIEW_FILE_INVALID`; never post a body that still holds
   a dropped finding. A body that does not name the file has nothing to remove.
+- Another account's requested changes, unresolved critical or major thread,
+  or critical or major review of the current head turns an automatic approval
+  into a comment (`assessOthersOpenItems`). This host's own earlier findings
+  do not count, on purpose: counting them would stop a commented PR from ever
+  being approved on the same commit. Unreadable signals hold the approval.
 - A rule file that was left out of the prompt (over budget, or unreadable)
   holds an approval. A rule quote under 12 characters is not an answer.
 - A failed post is tried again only for an outage, a timeout or a rate limit,
@@ -209,7 +214,9 @@ of these closes one way a PR, or whoever queues a review, reaches the host.
 - This does not sandbox the agent. It can still read files the host user can
   read, including `.env`. Do not describe the above as containment.
 - The job WebSocket takes a browser connection only from this page's own
-  origin (`lib/same-origin.js`). Responses refuse framing.
+  origin (`lib/same-origin.js`): the Host header, `X-Forwarded-Host`, or the
+  owner's `PRSNOOZE_ALLOWED_ORIGINS`. A refusal is logged once per origin with
+  the setting that fixes it. Responses refuse framing.
 - A password attempt is counted before the slow comparison, so parallel
   guesses cannot all pass the throttle.
 

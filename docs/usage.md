@@ -327,7 +327,7 @@ knowing: that covers one of two doors. The page still queues reviews with no
 credential, so protect the whole service with an authenticated reverse proxy or
 an equivalent network boundary as well, or the secret is decoration.
 
-Behind a reverse proxy, pass the page's host name on (nginx: `proxy_set_header Host $host;`, or set `X-Forwarded-Host`). The live job list is a WebSocket that only accepts a browser connection from the page's own address, so a proxy that replaces the host with `127.0.0.1` leaves the page without live updates.
+Behind a reverse proxy, pass the page's host name on (nginx: `proxy_set_header Host $host;`, or set `X-Forwarded-Host`). The live job list is a WebSocket that only accepts a browser connection from the page's own address, so a proxy that replaces the host with `127.0.0.1` leaves the page without live updates. If the proxy cannot pass the host on, set `PRSNOOZE_ALLOWED_ORIGINS` to the address people open (for example `https://snooze.example.com`). The server log names the refused address the first time it happens.
 
 **Know what you are spending.** A review runs on the machine you send it to. It
 spends *that* host's Claude or Codex plan and posts the review under *their*
@@ -435,6 +435,7 @@ Everything has a working default. Copy `.env.example` to `.env` only if you want
 | `AUTO_APPROVE` | `true` | Allow it to approve clean, low-risk PRs. `false` = always just comment. |
 | `MAX_CONCURRENT_REVIEWS` | `1` | Initial reviews-at-once value for a new data home. The avatar settings menu persists later changes. |
 | `CONFIDENCE_THRESHOLD` | `80` | Drop findings below this confidence. `0` = show everything. |
+| `PRSNOOZE_ALLOWED_ORIGINS` | unset | Extra page addresses the live-updates socket accepts, comma separated. Only for a reverse proxy that replaces the Host header. |
 | `REVIEW_TIMEOUT_MINUTES` | `60` | The longest one review may run. At the limit the agent is stopped and the review fails with a clear error. `0` = no limit. |
 | `SKIP_IF_ALREADY_REVIEWED` | `true` | Don't re-review a commit you've already reviewed. |
 | `MANUAL_APPROVE_PASSWORD` | *unset* | Password for the manual **Approve PR** button (see below). Authorises the person; an open critical finding still refuses the approval. |
