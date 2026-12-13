@@ -60,6 +60,7 @@ process.env.FAKE_GH_HEAD = HEAD;
 const github = require("../lib/github");
 const posts = () => (fs.existsSync(ghLog) ? fs.readFileSync(ghLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 let agentPostedOnGitHub = false;
+let agentPostedState = "COMMENTED";
 let ciConclusion = "success";
 let changedFiles = ["src/a.js"];
 Object.assign(github, {
@@ -75,7 +76,7 @@ Object.assign(github, {
   fetchCiChecks: async () => ({ ok: true, checks: [{ name: "test", status: "completed", conclusion: ciConclusion }] }),
   fetchOwnPostsSince: async () => {
     const states = posts().map((p) => (p.event === "APPROVE" ? "APPROVED" : "COMMENTED"));
-    if (agentPostedOnGitHub) states.push("COMMENTED");
+    if (agentPostedOnGitHub) states.push(agentPostedState);
     return { checked: true, reviews: states, comments: 0, inline: 0 };
   },
 });
@@ -88,6 +89,7 @@ Object.assign(gitOps, {
     return { sha: HEAD, ref: HEAD };
   },
   removeWorktree: async () => {},
+  pinAgentConfigToBase: async () => [],
   diffFingerprint: async () => ({ patchId: "p", files: 1 }),
 });
 const { runReviewJob, runVerifyJob } = require("../lib/review-job");
@@ -124,6 +126,7 @@ let n = 0;
 async function run(kind, provider, jobOver = {}, cfgOver = {}) {
   fs.rmSync(ghLog, { force: true });
   agentPostedOnGitHub = false;
+  agentPostedState = "COMMENTED";
   const job = { id: `job${++n}`, prUrl: "https://github.com/o/r/pull/7", ...jobOver };
   const events = [];
   const cfg = {
@@ -217,11 +220,101 @@ test("an invalid review file posts nothing", async () => {
 });
 
 test("if the agent posted itself, PR Snooze does not post a second review", async () => {
-  const provider = fakeProvider({ commands: ["gh pr review 7 --comment --body x"], write: () => ({ verb: "comment", body: "x" }) });
-  const { posted, job } = await run("review", provider);
+  const provider = fakeProvider({
+    commands: ["gh pr review 7 --comment --body x"],
+    write: () => { agentPostedOnGitHub = true; return { verb: "comment", body: "x" }; },
+  });
+  const { posted, job, error } = await run("review", provider);
+  assert.equal(error, null);
   assert.equal(posted.length, 0);
   assert.equal(job.postedReview.posted, false);
   assert.equal(job.postedReview.by, "agent");
+});
+
+// The review prompt tells the agent to read the PR's comments with these exact
+// commands. They used to count as "the agent posted", and the finished review
+// was thrown away with no error.
+test("reading PR comments with gh api does not stop PR Snooze posting the review", async () => {
+  const provider = fakeProvider({
+    commands: [
+      "gh api repos/o/r/pulls/7/comments --paginate",
+      "gh api repos/o/r/pulls/7/reviews",
+      "gh api repos/o/r/issues/7/comments",
+      'grep -rn "gh pr comment" lib',
+    ],
+    write: () => ({ verb: "comment", body: `- ${FINDING}`, findings: [{ severity: "major", path: "src/a.js", line: 10, text: FINDING }] }),
+  });
+  const { posted, job, error } = await run("review", provider);
+  assert.equal(error, null, error && error.message);
+  assert.equal(posted.length, 1);
+  assert.equal(job.postedReview.by, "prsnooze");
+  assert.deepEqual(job.reviewFindings.map((f) => `${f.path}:${f.line}`), ["src/a.js:10"]);
+});
+
+test("a write command that GitHub shows never landed does not stop the review being posted", async () => {
+  const provider = fakeProvider({ commands: ["gh pr review 7 --comment --body x"], write: () => ({ verb: "comment", body: "x" }) });
+  const { posted, events } = await run("review", provider);
+  assert.equal(posted.length, 1);
+  assert.ok(events.some((e) => e.kind === "log" && /looked like a GitHub write/.test(e.message)));
+});
+
+test("an approval the agent posted itself fails the job, because it passed none of the checks", async () => {
+  const provider = fakeProvider({
+    commands: ["gh pr review 7 --approve"],
+    write: () => { agentPostedOnGitHub = true; agentPostedState = "APPROVED"; return { verb: "approve", body: "ok" }; },
+  });
+  const { posted, error } = await run("review", provider);
+  assert.equal(posted.length, 0);
+  assert.equal(error.code, "UNCHECKED_APPROVAL");
+});
+
+const APPROVAL = {
+  verb: "approve",
+  body: "**Change:** x\n**Checked:** y\n**Verified by:** test\n**Risk:** low",
+  rules: [{ file: "AGENTS.md", quote: "Never log a token.", status: "followed" }],
+  verifiedBy: ["test"],
+};
+
+test("an approval is posted as a comment when the head moved during the run", async () => {
+  process.env.FAKE_GH_HEAD = "f".repeat(40);
+  try {
+    const { posted, job } = await run("review", fakeProvider({ write: () => APPROVAL }));
+    assert.equal(posted[0].event, "COMMENT");
+    assert.match(job.reviewDecision.reasons.join(), /head moved to fffffff/);
+  } finally {
+    process.env.FAKE_GH_HEAD = HEAD;
+  }
+});
+
+test("an approval is posted as a comment when GitHub cannot confirm the head", async () => {
+  process.env.FAKE_GH_HEAD = "";
+  try {
+    const { posted, job } = await run("review", fakeProvider({ write: () => APPROVAL }));
+    assert.equal(posted[0].event, "COMMENT");
+    assert.match(job.reviewDecision.reasons.join(), /did not confirm the PR head/);
+  } finally {
+    process.env.FAKE_GH_HEAD = HEAD;
+  }
+});
+
+test("an approval whose text reads critical is posted as a comment, even with an empty findings list", async () => {
+  const { posted, job } = await run("review", fakeProvider({
+    write: () => ({ ...APPROVAL, body: `${APPROVAL.body}\n\n### 🔴 Critical\n- login.js:1 SQL injection` }),
+  }));
+  assert.equal(posted[0].event, "COMMENT");
+  assert.match(job.reviewDecision.reasons.join(), /review text reads critical/);
+});
+
+test("a dropped finding that cannot be taken out of the body stops the post", async () => {
+  const { posted, error } = await run("review", fakeProvider({
+    write: () => ({
+      verb: "comment",
+      body: "The ghost.js module leaks memory\nacross two lines.",
+      findings: [{ severity: "major", path: "ghost.js", line: 9, text: "a summary that is not in the body" }],
+    }),
+  }));
+  assert.equal(posted.length, 0);
+  assert.equal(error.code, "REVIEW_FILE_INVALID");
 });
 
 test("an approval request is downgraded when verified-by names nothing that ran", async () => {

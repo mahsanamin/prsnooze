@@ -205,3 +205,31 @@ test("after a restart the first mention check runs within a minute", () => {
   assert.equal(watcher.status().nextRunAt, T0 + 60_000);
   watcher.stop();
 });
+
+test("one PR that cannot be read does not replay a mention already acted on", async () => {
+  const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), "prsnooze-mentions-"));
+  const OTHER = "https://github.com/acme/app/pull/13";
+  let clock = T0;
+  const queued = [];
+  const watcher = createMentionWatcher({
+    dataHome,
+    getLogin: async () => LOGIN,
+    enqueue: async (request) => { queued.push(request.prUrl); return { jobId: `job-${queued.length}` }; },
+    reader: {
+      searchMentionedPrs: async () => [PR, OTHER],
+      commentsSince: async (prUrl) => {
+        if (prUrl === OTHER) throw new Error("HTTP 502");
+        return [comment()];
+      },
+    },
+    now: () => clock,
+  });
+  watcher.configure({ enabled: true, intervalMinutes: 30 });
+  watcher.stop();
+  for (let i = 0; i < 3; i++) {
+    clock += 30 * 60_000;
+    await watcher.pollOnce();
+  }
+  assert.deepEqual(queued, [PR], "the readable PR is queued once, not on every poll");
+  assert.match(watcher.status().lastError, /Could not read .*pull\/13/);
+});

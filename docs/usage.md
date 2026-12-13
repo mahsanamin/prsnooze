@@ -108,6 +108,8 @@ A review should depend on the PR, the project and prsnooze's own config, not on 
 | Claude | `--setting-sources project,local --strict-mcp-config`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | the user's `CLAUDE.md`, user settings (default model, hooks, output style, enabled plugins), user skills and agents, MCP servers, auto memory | the reviewed repo's own `CLAUDE.md` and `.claude/` (in a trusted clone), subscription login, organization-managed settings |
 | Codex | `--ignore-user-config --ignore-rules` | `config.toml` (default model, profile, MCP servers, hooks), execpolicy rules | login from `CODEX_HOME`; also, because the Codex CLI has no flag for it, the user's `$CODEX_HOME/AGENTS.md` and user skills, unless `CODEX_REVIEW_HOME` is set (below) |
 
+The reviewed repo's own `CLAUDE.md`, `AGENTS.md` and `.claude/` still load, with one limit: any of those files the PR itself changes is set back to the base branch's copy in the worktree before the review starts (or removed when the base has none). A PR cannot add a hook, a setting or an instruction that the review then runs under. The reviewer is told which files were set back and reads the PR's version from the commit. The same goes for `.codex/`, `.agents/`, `.cursor/`, `.gemini/`, `GEMINI.md`, `.mcp.json`, `CLAUDE.local.md` and `AGENTS.override.md`.
+
 The page's Claude model check runs from a private folder prsnooze owns, `<PRSNOOZE_HOME>/claude-probe` (mode 0700, emptied before each check), not from the shared temp folder, where another local user could plant project settings for it to load. If that folder is a link, is owned by someone else, or cannot be made private and empty, the model shows as unavailable and Fable protection refuses new reviews.
 
 ### A separate Codex home for reviews
@@ -295,7 +297,7 @@ opening a browser. Ask who has a review slot free, hand a PR to whoever does, an
 resume that review later from the same terminal.
 
 ```sh
-snooze add http://sara-mac:8383           # once per colleague, no secret needed
+snooze add http://sara-mac:8284           # once per colleague, no secret needed
 snooze reviewers                          # who you have added
 snooze status                             # who can take work right now
 snooze review https://github.com/o/r/pull/7
@@ -306,7 +308,7 @@ snooze resume 01a06b8a/job-9f8e           # after the author replies
 
 ```
 sara  01a06b8a  slot free (0/2 running)
-  http://sara-mac:8383
+  http://sara-mac:8284
   host sara (posts as @sara-gh)
   providers claude, codex (default claude)
 
@@ -324,6 +326,8 @@ and restarts, and their colleagues then also run `snooze token <value>`. Worth
 knowing: that covers one of two doors. The page still queues reviews with no
 credential, so protect the whole service with an authenticated reverse proxy or
 an equivalent network boundary as well, or the secret is decoration.
+
+Behind a reverse proxy, pass the page's host name on (nginx: `proxy_set_header Host $host;`, or set `X-Forwarded-Host`). The live job list is a WebSocket that only accepts a browser connection from the page's own address, so a proxy that replaces the host with `127.0.0.1` leaves the page without live updates.
 
 **Know what you are spending.** A review runs on the machine you send it to. It
 spends *that* host's Claude or Codex plan and posts the review under *their*
@@ -431,6 +435,7 @@ Everything has a working default. Copy `.env.example` to `.env` only if you want
 | `AUTO_APPROVE` | `true` | Allow it to approve clean, low-risk PRs. `false` = always just comment. |
 | `MAX_CONCURRENT_REVIEWS` | `1` | Initial reviews-at-once value for a new data home. The avatar settings menu persists later changes. |
 | `CONFIDENCE_THRESHOLD` | `80` | Drop findings below this confidence. `0` = show everything. |
+| `REVIEW_TIMEOUT_MINUTES` | `60` | The longest one review may run. At the limit the agent is stopped and the review fails with a clear error. `0` = no limit. |
 | `SKIP_IF_ALREADY_REVIEWED` | `true` | Don't re-review a commit you've already reviewed. |
 | `MANUAL_APPROVE_PASSWORD` | *unset* | Password for the manual **Approve PR** button (see below). Authorises the person; an open critical finding still refuses the approval. |
 | `PRSNOOZE_SETTINGS_PASSWORD` | *unset* | Separate password for changing the instance picture, locking intake, setting the plan-usage floor, changing concurrency, and turning the host's personal review skill on or off. Unset makes settings read-only. |

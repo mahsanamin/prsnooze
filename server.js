@@ -14,6 +14,7 @@ const { v4: uuidv4 } = require("uuid");
 const { Queue } = require("./lib/queue");
 const { runReviewJob, runVerifyJob, fingerprintCurrentPr } = require("./lib/review-job");
 const { createProvider, discoverProvidersSync, homeMismatch, providerIds } = require("./lib/providers");
+const { sameOriginSocket } = require("./lib/same-origin");
 const { parsePrUrl, getSelfLogin, fetchPrState, fetchResumeSignals, assessResumability, resumeGate, fetchApprovalSignals } = require("./lib/github");
 const { assessForcedApproval } = require("./lib/approval-gate");
 const { loadIdentity, shortId } = require("./lib/instance-identity");
@@ -62,6 +63,8 @@ const DEFAULT_REVIEW_PROVIDER = PROVIDERS.has(requestedDefaultProvider)
 const HERO_IMAGE = process.env.HERO_IMAGE || "/heroes/sleepy-cat.svg";
 const AUTO_APPROVE = String(process.env.AUTO_APPROVE ?? "true") === "true";
 const CONFIDENCE_THRESHOLD = parseInt(process.env.CONFIDENCE_THRESHOLD || "80", 10);
+// The longest one review may run before its agent is stopped. 0 turns it off.
+const REVIEW_TIMEOUT_MINUTES = Math.max(0, parseInt(process.env.REVIEW_TIMEOUT_MINUTES ?? "60", 10) || 0);
 const SKIP_IF_ALREADY_REVIEWED = String(process.env.SKIP_IF_ALREADY_REVIEWED ?? "true") === "true";
 // How many reviews run at once. Default 1 = sequential (one at a time, no
 // concurrency). Set >1 to allow that many concurrent reviews.
@@ -84,6 +87,12 @@ const SETTINGS_PASSWORD = process.env.PRSNOOZE_SETTINGS_PASSWORD || "";
 // route. Setting it gates only /api/remote; protecting the whole instance also
 // requires deployment-level access control around the page routes.
 const REMOTE_TOKEN = process.env.PRSNOOZE_REMOTE_TOKEN || "";
+// The review agent, git and gh all start with this process's environment, and
+// the agent's command output is stored on the job and shown on the page. Once
+// read, the three secrets are taken out of it so no child process inherits them.
+for (const key of ["MANUAL_APPROVE_PASSWORD", "PRSNOOZE_SETTINGS_PASSWORD", "PRSNOOZE_REMOTE_TOKEN"]) {
+  delete process.env[key];
+}
 const PKG_VERSION = require("./package.json").version;
 // How a colleague installs the `snooze` CLI, shown in the page. Overridable so
 // a fork or an internal mirror can point at itself.
@@ -186,9 +195,30 @@ function settingsPayload() {
   return payload;
 }
 
+// One write at a time per job, each to a temp file that is then renamed. Two
+// events in the same tick used to start two overlapping writes of one file, and
+// a crash mid-write left half a file; either way the review was gone from
+// history at the next start. Mode 0600: a job holds review text of private repos.
+const jobWrites = new Map();
 function persistJob(job) {
   const p = path.join(JOBS_DIR, `${job.id}.json`);
-  fsp.writeFile(p, JSON.stringify(job, null, 2)).catch(() => {});
+  const prev = jobWrites.get(job.id) || Promise.resolve();
+  const next = prev.then(async () => {
+    if (!jobs.has(job.id)) return; // deleted while a write was waiting
+    const tmp = `${p}.${process.pid}.tmp`;
+    try {
+      await fsp.writeFile(tmp, JSON.stringify(job, null, 2), { mode: 0o600 });
+      await fsp.rename(tmp, p);
+    } catch (e) {
+      console.warn(`[jobs] could not save ${job.id}: ${e.message}`);
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+    }
+  });
+  jobWrites.set(job.id, next);
+  next.finally(() => {
+    if (jobWrites.get(job.id) === next) jobWrites.delete(job.id);
+  });
+  return next;
 }
 
 function pushEvent(jobId, event) {
@@ -251,6 +281,7 @@ const queue = new Queue(
       keepWorktreeOnSuccess: KEEP_WORKTREE_ON_SUCCESS,
       autoApprove: AUTO_APPROVE,
       confidenceThreshold: CONFIDENCE_THRESHOLD,
+      reviewTimeoutMs: REVIEW_TIMEOUT_MINUTES * 60_000,
       skipIfAlreadyReviewed: SKIP_IF_ALREADY_REVIEWED,
       // Read per job, so turning the setting on or off applies to the next
       // review without a restart and never to one already running.
@@ -282,6 +313,15 @@ queue.on("state", ({ jobId, state }) => {
 
 // --- HTTP ---
 const app = express();
+app.disable("x-powered-by");
+// The page is never meant to be framed, and a framed copy could be used to
+// trick a click on Force resume or Remove.
+app.use((_req, res, next) => {
+  res.set("X-Frame-Options", "DENY");
+  res.set("Content-Security-Policy", "frame-ancestors 'none'");
+  res.set("X-Content-Type-Options", "nosniff");
+  next();
+});
 app.use(
   "/api/remote",
   createRemoteRouter({
@@ -517,8 +557,10 @@ async function authorizeSettings(req, res, next) {
     res.set("Retry-After", String(Math.max(1, Math.ceil(throttled.retryAfterMs / 1000))));
     return res.status(429).json({ error: "Too many attempts — try again later.", code: "RATE_LIMITED" });
   }
+  // Counted before the slow comparison, so a burst of parallel guesses cannot
+  // all get in ahead of the first recorded failure. A match clears it.
+  settingsLimiter.failed(source);
   if (!(await settingsPasswordMatches(req.body?.password))) {
-    settingsLimiter.failed(source);
     return res.status(401).json({ error: "Not authorized — that settings password doesn't match." });
   }
   settingsLimiter.succeeded(source);
@@ -918,7 +960,23 @@ function isJobActive(job) {
 // Resume one finished review. Shared by the browser route and the remote API:
 // the gate, the refusal reasons and what `force` may override have to be
 // identical whether a person clicked the button or a colleague's CLI asked.
-async function resumeReviewJob(jobId, { force = false, requestedBy = null, ownerMessage = null } = {}) {
+// Jobs with a resume request between its checks and the queue. The checks below
+// await the provider CLI and GitHub for several seconds, and two requests in
+// that window (auto-resume with a mention, a double click) both used to pass
+// and run the same review twice.
+const resumesInFlight = new Set();
+
+async function resumeReviewJob(jobId, opts = {}) {
+  if (resumesInFlight.has(jobId)) throw httpError(409, "this review is already being resumed", "ALREADY_RUNNING");
+  resumesInFlight.add(jobId);
+  try {
+    return await resumeReviewJobOnce(jobId, opts);
+  } finally {
+    resumesInFlight.delete(jobId);
+  }
+}
+
+async function resumeReviewJobOnce(jobId, { force = false, requestedBy = null, ownerMessage = null } = {}) {
   const job = jobs.get(jobId);
   if (!job) throw httpError(404, "not found", "NOT_FOUND");
   const sessionId = reviewSessionId(job);
@@ -968,6 +1026,9 @@ async function resumeReviewJob(jobId, { force = false, requestedBy = null, owner
       { requestedBy, at: Date.now() },
     ].slice(-20);
   }
+  // The job may have been removed, or started another way, while the checks ran.
+  if (jobs.get(jobId) !== job) throw httpError(404, "not found", "NOT_FOUND");
+  if (isJobActive(job)) throw httpError(409, "this review is already running", "ALREADY_RUNNING");
   // Always overwritten, never inherited: a message belongs to the one resume it
   // was sent with, so a later resume from the button or the CLI carries none.
   job.ownerMessage = ownerMessage || null;
@@ -1048,8 +1109,9 @@ app.post("/api/jobs/:id/approve", async (req, res) => {
     res.setHeader("Retry-After", String(secs));
     return res.status(429).json({ error: `Too many attempts — try again in ${secs}s.`, retryAfterMs: throttled.retryAfterMs });
   }
+  // Counted before the slow comparison: see authorizeSettings.
+  approveFailed(ip);
   if (!(await passwordMatches((req.body || {}).password))) {
-    approveFailed(ip);
     return res.status(401).json({ error: "Not authorized — that password doesn't match." });
   }
   approveSucceeded(ip);
@@ -1174,7 +1236,14 @@ function broadcastSettings() {
 }
 
 function attachWebSocket(srv) {
-  const w = new WebSocketServer({ server: srv, path: "/ws" });
+  const w = new WebSocketServer({
+    server: srv,
+    path: "/ws",
+    maxPayload: 64 * 1024,
+    // A browser lets any website open a WebSocket to this host, and the socket
+    // sends every job snapshot. Take a browser connection only from this page.
+    verifyClient: ({ origin, req }) => sameOriginSocket(origin, req.headers),
+  });
   w.on("connection", (client) => {
     // Sync the newcomer immediately with the current list.
     try { client.send(JSON.stringify({ type: "snapshot", ...jobsSnapshot() })); } catch {}
@@ -1325,8 +1394,10 @@ function hydrateJobs() {
     let job;
     try {
       job = JSON.parse(fs.readFileSync(path.join(JOBS_DIR, f), "utf8"));
-    } catch {
-      continue; // skip corrupt/partial files
+    } catch (e) {
+      // Say so: a review that vanishes from history with no trace looks like a bug elsewhere.
+      if (!f.endsWith(".tmp")) console.warn(`[jobs] skipped unreadable job file ${f}: ${e.message}`);
+      continue;
     }
     if (!job || !job.id) continue;
     // Jobs created before provider support were all Claude runs.

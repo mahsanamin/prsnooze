@@ -71,8 +71,9 @@ function usageLabel(status) {
   if (!u.ok) return `  ${c.dim}plan: not reported${c.reset}`;
   const w = Array.isArray(u.windows) ? u.windows[0] : null;
   if (!w) return `  ${c.dim}plan: no limits reported${c.reset}`;
-  const left = Number.isFinite(w.left) ? `${w.left}% left` : "unknown";
-  return `  ${c.dim}plan: ${left}${w.resetsAt ? `, resets ${w.resetsAt}` : ""}${c.reset}`;
+  const left = Number.isFinite(w.leftPct) ? `${w.leftPct}% left` : "unknown";
+  const resets = w.resetsShort || w.resets;
+  return `  ${c.dim}plan: ${left}${resets ? `, resets ${resets}` : ""}${c.reset}`;
 }
 
 function printPeerStatus(peer, status) {
@@ -146,7 +147,7 @@ function cmdPeers(_rest, flags) {
   const config = readConfig();
   if (flags.json) return console.log(JSON.stringify(config.peers, null, 2));
   if (!config.peers.length) {
-    console.log(`no peers yet. add one with ${c.bold}snooze add http://host:8383${c.reset}`);
+    console.log(`no peers yet. add one with ${c.bold}snooze add http://host:8284${c.reset}`);
     return;
   }
   for (const p of config.peers) {
