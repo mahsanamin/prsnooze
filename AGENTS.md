@@ -533,6 +533,17 @@ retry without validating the Bulk Advisory path in CI.
 - The mention watch reads each PR in its own try. A PR that cannot be read
   must not skip the save of what was already handled.
 
+## Updating an installation
+
+- `prsnooze update` and `snooze update` share `lib/self-update.js`. It only
+  fast-forwards (`git pull --ff-only`) and runs `npm ci` when `package.json`
+  or the lockfile changed. It never merges, rebases, stashes or discards: a
+  checkout with local changes to tracked files, or one that cannot
+  fast-forward, is reported and left alone.
+- A restart stops reviews in progress, so it happens only with `--restart`.
+- `prsnooze` (bin/start.js) starts a server only with no arguments or its
+  known flags. An unknown argument is an error (exit 2), never a server start.
+
 ## Change discipline
 
 - PR list status is a persisted, last-known GitHub fact, not live authorization.

@@ -43,6 +43,7 @@ function parseFlags(argv) {
     else if (a === "--usage") flags.usage = true;
     else if (a === "--json") flags.json = true;
     else if (a === "--any") flags.any = true;
+    else if (a === "--restart") flags.restart = true;
     else if (a === "--peer" || a === "-p") flags.peer = argv[++i];
     else if (a === "--provider") flags.provider = argv[++i];
     else if (a === "--name" || a === "-n") flags.name = argv[++i];
@@ -365,6 +366,24 @@ async function cmdResume(rest, flags) {
   }
 }
 
+// Same update as `prsnooze update`: the two commands live in one checkout.
+function cmdUpdate(rest, flags) {
+  if (rest.length) die("usage: snooze update [--restart]");
+  const { runUpdate, describeUpdate } = require("../lib/self-update");
+  let result;
+  try {
+    result = runUpdate({
+      root: require("node:path").resolve(__dirname, ".."),
+      restart: !!flags.restart,
+      log: (line) => console.log(`${c.dim}${line}${c.reset}`),
+    });
+  } catch (e) {
+    die(e.message);
+  }
+  if (flags.json) return console.log(JSON.stringify(result, null, 2));
+  for (const line of describeUpdate(result)) console.log(line);
+}
+
 function cmdHelp() {
   console.log(`${c.bold}snooze${c.reset} — reach the prsnooze instances your team is running
 
@@ -381,6 +400,10 @@ ${c.bold}using them${c.reset}
                  [--provider claude|codex] [--any]
   ${c.green}job${c.reset} <ref>                          how is that review doing
   ${c.green}resume${c.reset} <ref> [--force]             re-check after the author replied
+
+${c.bold}this install${c.reset}
+  ${c.green}update${c.reset} [--restart]                 get the newest version of snooze and prsnooze
+                                     (--restart also restarts a server running here)
 
 ${c.bold}anywhere${c.reset}
   --json    machine-readable output
@@ -412,6 +435,7 @@ const COMMANDS = {
   review: cmdReview,
   job: cmdJob,
   resume: cmdResume,
+  update: cmdUpdate,
   help: cmdHelp,
 };
 

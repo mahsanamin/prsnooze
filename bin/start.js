@@ -63,6 +63,29 @@ const FLAG_NO_CHECK = args.has("--no-check");
 // prsnooze until someone noticed.
 const FLAG_CHECK_WARN = args.has("--check-warn");
 
+// `prsnooze update [--restart]`: pull the newest code for this checkout. It
+// never starts a server.
+if (process.argv[2] === "update") {
+  const extra = process.argv.slice(3).filter((arg) => arg !== "--restart");
+  if (extra.length) {
+    process.stderr.write(`${c.red}unknown argument: ${extra.join(" ")}${c.reset}\nusage: prsnooze update [--restart]\n`);
+    process.exit(2);
+  }
+  const { runUpdate, describeUpdate } = require(path.join(ROOT, "lib", "self-update.js"));
+  try {
+    const result = runUpdate({
+      root: ROOT,
+      restart: process.argv.includes("--restart"),
+      log: (line) => console.log(`${c.dim}${line}${c.reset}`),
+    });
+    for (const line of describeUpdate(result)) console.log(line);
+    process.exit(0);
+  } catch (e) {
+    process.stderr.write(`${c.red}${e.message}${c.reset}\n`);
+    process.exit(1);
+  }
+}
+
 // Anything else is a mistake, such as `prsnooze ls`. Say so and stop: starting
 // a server nobody asked for is the wrong answer to a mistyped command.
 const KNOWN_ARGS = new Set(["-h", "--help", "--check", "--no-check", "--check-warn"]);
@@ -70,7 +93,8 @@ const unknownArgs = [...args].filter((arg) => !KNOWN_ARGS.has(arg));
 if (unknownArgs.length) {
   process.stderr.write(
     `${c.red}unknown ${unknownArgs.length > 1 ? "arguments" : "argument"}: ${unknownArgs.join(" ")}${c.reset}\n` +
-      `prsnooze starts the server and takes only --check, --check-warn, --no-check and --help.\n` +
+      `prsnooze starts the server and takes only --check, --check-warn, --no-check and --help,\n` +
+      `or \`prsnooze update\` to get the newest version.\n` +
       `To list or use other instances, run \`snooze\` (for example \`snooze ls\`).\n`,
   );
   process.exit(2);
@@ -84,6 +108,11 @@ if (FLAG_HELP) {
   --check-warn  Run preflight checks, report failures, start anyway.
   --no-check    Skip preflight checks and start anyway.
   -h, --help    Show this help.
+
+  prsnooze update [--restart]
+                Get the newest version of this checkout (git pull --ff-only,
+                and npm ci when dependencies changed). --restart also restarts
+                the background server, which stops reviews in progress.
 
 To keep it running in the background, and after a reboot, use
 bin/prsnooze-service instead (start / stop / restart / status / install).

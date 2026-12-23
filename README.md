@@ -259,6 +259,17 @@ login for the web page. See [configuration](docs/usage.md#configuration) and
 Wait until no reviews are running. From the repo folder:
 
 ```sh
+bin/snooze update --restart
+```
+
+`prsnooze update --restart` does the same after `npm link`. It runs
+`git pull --ff-only`, runs `npm ci` when the dependencies changed, and with
+`--restart` runs `bin/prsnooze-service restart`. Without `--restart` it only
+updates the code, which is all a machine that just uses the `snooze` CLI needs.
+A checkout with local changes, or one that cannot fast-forward, is left alone.
+The same steps by hand:
+
+```sh
 git pull --ff-only
 npm ci
 bin/prsnooze-service restart
