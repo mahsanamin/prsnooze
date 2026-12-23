@@ -233,8 +233,9 @@ locks every browser.
 The menu lets you choose or upload a picture, enable or disable Claude and
 Codex, pause new reviews, change concurrency, and set a minimum remaining
 Claude plan percentage. Codex plan limits are not reported by this integration,
-so that percentage does not apply to Codex. Claude reviews are refused while
-the detected model is Fable.
+so that percentage does not apply to Codex. Claude reviews never run on Fable:
+when the Claude CLI's default model is Fable, a review runs on Opus instead
+(`CLAUDE_FABLE_FALLBACK_MODEL`).
 
 While settings are unlocked in a tab, a **Review focus** box appears under the
 PR field. Use it to tell the review what to dig into. Only the owner's unlocked

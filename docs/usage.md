@@ -257,7 +257,7 @@ What counts as a trigger:
 
 What happens next:
 
-- The review is queued through the same path as a pasted URL, so intake lock, provider switches, the Fable block and the usage floor all apply. If one of them refuses it, the mention is tried again on later checks for up to a day.
+- The review is queued through the same path as a pasted URL, so intake lock, provider switches, the Fable guard and the usage floor all apply. If one of them refuses it, the mention is tried again on later checks for up to a day.
 - If this host already reviewed the PR, the mention resumes that earlier review's session instead of starting a fresh one, even when nothing changed since. A resume always posts one follow-up review, so "check again" gets an answer. A fresh review on an unchanged commit would be skipped as already reviewed, and one that finds nothing new posts nothing. Merged and closed PRs are still refused.
 - If there is no earlier review with a saved session, the mention starts a fresh review.
 - If that PR is already queued or running, the mention is marked as handled and nothing new is queued.
@@ -447,6 +447,7 @@ Everything has a working default. Copy `.env.example` to `.env` only if you want
 | `CLAUDE_BIN` | `claude` | Path to the claude CLI, if it isn't on `PATH`. |
 | `CODEX_BIN` | `codex` | Path to the Codex CLI, if it isn't on `PATH`. |
 | `CLAUDE_MODEL` | *unset* | Optional model passed to Claude reviews with `--model`. Unset uses the Claude CLI's built-in default (reviews do not read the host's personal settings). |
+| `CLAUDE_FABLE_FALLBACK_MODEL` | `opus` | The model a Claude review runs on when the CLI's default model is Fable. Set it to `off` to refuse those reviews instead. |
 | `CODEX_MODEL` | *unset* | Optional model passed to Codex. Unset uses the Codex CLI default. |
 | `CODEX_REVIEW_HOME` | *unset* | Optional separate Codex home for every Codex review, resume, model lookup and preflight, so your own `~/.codex/AGENTS.md` and skills stay out of reviews. Log in there once with `CODEX_HOME=<folder> codex login`. Unset keeps today's behavior. See "A separate Codex home for reviews". |
 | `PRSNOOZE_GIT_TRANSPORT` | `https` | How git reaches GitHub. `https` uses the gh token, so no SSH key or agent is involved. `ssh` if your key can read repos your gh token can't. |
@@ -470,8 +471,13 @@ providers and persist across restarts. Existing settings keep all providers enab
 It can also stop accepting all new and
 resumed reviews without interrupting work already queued or running, allow one
 to four simultaneous reviews, require a minimum percentage of the Claude plan
-to remain. Claude reviews are always refused while the active model is Fable. The Fable
-guard fails closed if PRSnooze cannot confirm Claude's current model; a configured
+to remain. Claude reviews never run on Fable, because it can use up the host's
+plan quickly. When the Claude CLI's default model is Fable, the review runs on
+`CLAUDE_FABLE_FALLBACK_MODEL` instead (`opus` unless you change it), and the
+review's log and the model chip say so. A review is still refused when
+`CLAUDE_MODEL` itself names Fable, when the fallback is set to `off`, or when
+the fallback turns out to be Fable too. The Fable
+guard fails closed if PRSnooze cannot confirm Claude's current model, or the fallback model; a configured
 usage floor similarly fails closed when Claude cannot report its plan windows.
 Providers that do not expose plan telemetry are not measured against that floor.
 **Also use this host's personal review skill** (off by default) adds the

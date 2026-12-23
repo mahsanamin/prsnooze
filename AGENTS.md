@@ -400,6 +400,14 @@ control a security surface, not a convenience feature.
 - Fable protection checks the active Claude model immediately before admission
   and fails closed when it cannot confirm the model. Never infer a model from
   the CLI's catalogue of available aliases.
+- A review never runs on Fable. When the CLI's default is Fable, admission
+  moves the run to `CLAUDE_FABLE_FALLBACK_MODEL` (default `opus`, `off` refuses)
+  through `resolveClaudeReviewModel` in `lib/admission-policy.js`. The fallback
+  is read with `/model` like any model and must be confirmed not Fable and not
+  stale, so the guard still fails closed. A `CLAUDE_MODEL` that names Fable is
+  refused, never replaced. The choice is stored as `job.modelOverride`, set
+  fresh on every admission (first review and resume) and passed to the CLI by
+  `lib/review-job.js`. `/api/model` shows the model a review would really use.
 - A configured usage floor fails closed when a provider that supports plan
   telemetry cannot report it. Providers with no telemetry remain explicitly
   unsupported and are not measured against invented numbers. A normal Claude

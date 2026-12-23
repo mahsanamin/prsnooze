@@ -1903,6 +1903,7 @@ function renderModel() {
     (note ? `<span class="model-note">${escapeHtml(note)}</span>` : "");
   modelChip.title =
     `Reviews on this host run on ${d.name}${d.isDefault ? ", the provider CLI's default" : ""}. ` +
+    (d.fallbackFrom ? `The provider CLI's default is ${d.fallbackFrom}, and reviews do not run on it. ` : "") +
     (d.stale ? "Couldn't re-read it just now, so this is the last known setting. " : "") +
     "Change it in the provider CLI on the host machine, not from this page.";
 }

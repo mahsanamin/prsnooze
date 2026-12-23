@@ -29,7 +29,7 @@ const {
 } = require("./lib/instance-settings");
 const { createMentionWatcher } = require("./lib/mention-watch");
 const { createAutoResumer } = require("./lib/auto-resume");
-const { isFableModel, tightestUsageWindow } = require("./lib/admission-policy");
+const { isFableModel, tightestUsageWindow, fableFallbackModel, resolveClaudeReviewModel } = require("./lib/admission-policy");
 
 // --- env ---
 loadDotenv(path.join(__dirname, ".env"));
@@ -60,6 +60,9 @@ const requestedDefaultProvider = String(process.env.DEFAULT_REVIEW_PROVIDER || "
 const DEFAULT_REVIEW_PROVIDER = PROVIDERS.has(requestedDefaultProvider)
   ? requestedDefaultProvider
   : PROVIDERS.keys().next().value || "claude";
+// The model a Claude review moves to when the CLI's default is Fable. null
+// means no fallback: such a review is refused.
+const CLAUDE_FABLE_FALLBACK_MODEL = fableFallbackModel(process.env.CLAUDE_FABLE_FALLBACK_MODEL);
 const HERO_IMAGE = process.env.HERO_IMAGE || "/heroes/sleepy-cat.svg";
 const AUTO_APPROVE = String(process.env.AUTO_APPROVE ?? "true") === "true";
 const CONFIDENCE_THRESHOLD = parseInt(process.env.CONFIDENCE_THRESHOLD || "80", 10);
@@ -505,9 +508,17 @@ app.get("/api/usage", async (_req, res) => {
 app.get("/api/model", async (_req, res) => {
   const providerId = String(_req.query.provider || DEFAULT_REVIEW_PROVIDER).toLowerCase();
   const provider = PROVIDERS.get(providerId);
-  const data = provider?.getModel
+  let data = provider?.getModel
     ? await provider.getModel({ bin: provider.bin, model: provider.model, home: provider.home || null })
     : { ok: false, reason: provider ? "unsupported-by-provider" : "unknown-provider" };
+  // Show the model a review would really run on. When the CLI's default is
+  // Fable, that is the fallback model, not Fable.
+  if (provider?.id === "claude" && data.ok && isFableModel(data.name)) {
+    const resolved = await resolveClaudeReviewModel({ provider, fallback: CLAUDE_FABLE_FALLBACK_MODEL });
+    if (resolved.ok && resolved.fallbackFrom) {
+      data = { ...resolved.reading, isDefault: false, fallbackFrom: resolved.fallbackFrom };
+    }
+  }
   res.set("Cache-Control", "no-store");
   if (!data.ok && data.detail) {
     // Only the host can fix a broken reading, so the reason goes to their
@@ -652,15 +663,18 @@ async function enforceAdmission(provider) {
   }
 
   let model = null;
+  let modelOverride = null;
+  let fallbackFrom = null;
   const floor = runtimeSettings.minUsageRemainingPct;
   if (provider.id === "claude") {
-    model = await provider.getModel?.({ bin: provider.bin, model: provider.model, force: true })
-      .catch(() => ({ ok: false, reason: "unavailable" }));
-    if (!model?.ok || !model.name || model.stale) {
-      throw httpError(503, "Could not confirm the Claude model, so the configured model and usage guards refused this review.", "MODEL_UNAVAILABLE");
+    const resolved = await resolveClaudeReviewModel({ provider, fallback: CLAUDE_FABLE_FALLBACK_MODEL, force: true });
+    if (!resolved.ok) {
+      throw httpError(resolved.code === "MODEL_UNAVAILABLE" ? 503 : 409, resolved.message, resolved.code);
     }
-    if (isFableModel(model.name)) {
-      throw httpError(409, "Reviews are paused while Claude is using Fable because it can consume the host's plan quickly.", "FABLE_MODEL_BLOCKED");
+    model = resolved.reading;
+    if (resolved.fallbackFrom) {
+      modelOverride = resolved.modelArg;
+      fallbackFrom = resolved.fallbackFrom;
     }
   }
 
@@ -682,6 +696,22 @@ async function enforceAdmission(provider) {
       );
     }
   }
+  return { modelOverride, fallbackFrom };
+}
+
+// Record on the job which model this run was moved to, or clear an earlier
+// move. Set fresh on every admission, so a resume follows today's model.
+function applyAdmittedModel(job, { modelOverride, fallbackFrom }) {
+  if (!modelOverride) {
+    delete job.modelOverride;
+    return;
+  }
+  job.modelOverride = modelOverride;
+  job.events.push({
+    ts: Date.now(),
+    kind: "log",
+    message: `Claude's default model is ${fallbackFrom}, so this review runs on ${modelOverride} instead.`,
+  });
 }
 
 // The owner's optional steer for one review ("focus on the migration", "check
@@ -712,7 +742,7 @@ async function enqueueReview({ prUrl, provider: requested, requestedBy = null, r
   } catch (e) {
     throw httpError(400, e.message, "BAD_PR_URL");
   }
-  await enforceAdmission(PROVIDERS.get(provider));
+  const admitted = await enforceAdmission(PROVIDERS.get(provider));
   const id = uuidv4();
   const job = {
     id,
@@ -725,6 +755,7 @@ async function enqueueReview({ prUrl, provider: requested, requestedBy = null, r
     ...(requestedBy ? { requestedBy } : {}),
     ...(reviewIntent ? { reviewIntent } : {}),
   };
+  applyAdmittedModel(job, admitted);
   jobs.set(id, job);
   persistJob(job);
   queue.enqueue(job);
@@ -996,7 +1027,7 @@ async function resumeReviewJobOnce(jobId, { force = false, requestedBy = null, o
   // changed since, no resume can find it, and `force` cannot change that.
   const homeChanged = homeMismatch(job, provider);
   if (homeChanged) throw httpError(409, homeChanged, "HOME_CHANGED");
-  await enforceAdmission(provider);
+  const admitted = await enforceAdmission(provider);
   // Don't burn a provider session on a PR that's already approved or untouched
   // since the last look — but that's advice, not a veto: `force` overrides it,
   // and the reason is handed back so the UI can explain what it's overriding.
@@ -1032,6 +1063,7 @@ async function resumeReviewJobOnce(jobId, { force = false, requestedBy = null, o
   // Always overwritten, never inherited: a message belongs to the one resume it
   // was sent with, so a later resume from the button or the CLI carries none.
   job.ownerMessage = ownerMessage || null;
+  applyAdmittedModel(job, admitted);
   job.mode = "verify";
   job.resumeSessionId = sessionId;
   job.state = "queued";
@@ -1336,7 +1368,7 @@ function start(port = PORT, { banner = false } = {}) {
       console.log(`  concurrent reviews: ${queue.concurrency > 1 ? `up to ${queue.concurrency}` : "off — one at a time"}`);
       console.log(`  accepting reviews: ${runtimeSettings.acceptingReviews ? "yes" : "locked"}`);
       console.log(`  usage floor: ${runtimeSettings.minUsageRemainingPct ? `${runtimeSettings.minUsageRemainingPct}% remaining` : "off"}`);
-      console.log("  Fable reviews: blocked");
+      console.log(`  Fable reviews: ${CLAUDE_FABLE_FALLBACK_MODEL ? `run on ${CLAUDE_FABLE_FALLBACK_MODEL} instead` : "blocked"}`);
       console.log(`  approve password: ${APPROVE_PASSWORD ? "set" : "not set — every approval comes back unauthorized"}`);
       console.log(`  settings password: ${SETTINGS_PASSWORD ? "set" : "not set — settings are read-only"}`);
       console.log(`  auto-resume on push: ${runtimeSettings.autoResume.enabled ? `every ${runtimeSettings.autoResume.intervalMinutes} min` : "off"}`);
