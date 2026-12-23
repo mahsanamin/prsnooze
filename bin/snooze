@@ -370,7 +370,8 @@ function cmdHelp() {
 
 ${c.bold}reviewers${c.reset}
   ${c.green}add${c.reset} <url> [--name n]               add an instance (verifies it answers first)
-  ${c.green}reviewers${c.reset}                          list what you have added (alias: peers)
+  ${c.green}ls${c.reset}                                 list what you have added
+                                     (aliases: servers, reviewers, peers, list)
   ${c.green}remove${c.reset} <name>                      forget one
   ${c.green}token${c.reset} <shared-token>               only if an instance asks for one
 
@@ -402,6 +403,8 @@ const COMMANDS = {
   peers: cmdPeers,
   reviewers: cmdPeers,
   list: cmdPeers,
+  ls: cmdPeers,
+  servers: cmdPeers,
   remove: cmdRemove,
   rm: cmdRemove,
   token: cmdToken,

@@ -63,6 +63,19 @@ const FLAG_NO_CHECK = args.has("--no-check");
 // prsnooze until someone noticed.
 const FLAG_CHECK_WARN = args.has("--check-warn");
 
+// Anything else is a mistake, such as `prsnooze ls`. Say so and stop: starting
+// a server nobody asked for is the wrong answer to a mistyped command.
+const KNOWN_ARGS = new Set(["-h", "--help", "--check", "--no-check", "--check-warn"]);
+const unknownArgs = [...args].filter((arg) => !KNOWN_ARGS.has(arg));
+if (unknownArgs.length) {
+  process.stderr.write(
+    `${c.red}unknown ${unknownArgs.length > 1 ? "arguments" : "argument"}: ${unknownArgs.join(" ")}${c.reset}\n` +
+      `prsnooze starts the server and takes only --check, --check-warn, --no-check and --help.\n` +
+      `To list or use other instances, run \`snooze\` (for example \`snooze ls\`).\n`,
+  );
+  process.exit(2);
+}
+
 if (FLAG_HELP) {
   console.log(`Usage: npm start [-- --check | --check-warn | --no-check]
 

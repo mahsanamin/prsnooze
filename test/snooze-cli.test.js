@@ -331,3 +331,34 @@ test("an unknown command and an unknown flag both fail loudly", async () => {
     return true;
   });
 });
+
+test("ls and servers list the added instances, the same as reviewers", async () => {
+  const inst = await fakeInstance({ token: null });
+  const { run } = session();
+  try {
+    await run("add", inst.url, "--name", "sara");
+    const expected = (await run("reviewers", "--json")).stdout;
+    assert.match(expected, /"sara"/);
+    for (const alias of ["ls", "servers", "peers", "list"]) {
+      assert.equal((await run(alias, "--json")).stdout, expected, alias);
+    }
+  } finally {
+    await inst.close();
+  }
+});
+
+test("prsnooze refuses an argument it does not know and does not start a server", async () => {
+  const START = path.join(__dirname, "..", "bin", "start.js");
+  for (const args of [["badcommand"], ["ls"], ["--check", "--nope"]]) {
+    await assert.rejects(
+      execFileP(process.execPath, [START, ...args], { timeout: 10_000 }),
+      (e) => {
+        assert.equal(e.code, 2);
+        assert.match(e.stderr, /unknown argument/);
+        assert.match(e.stderr, /snooze ls/);
+        assert.equal(e.stdout, "", "nothing started, nothing printed");
+        return true;
+      },
+    );
+  }
+});

@@ -163,7 +163,7 @@ Then, inside the PRSnooze folder:
 bin/snooze add http://review-box:8284 --name team
 
 # List your servers and see which have room for another review.
-bin/snooze reviewers
+bin/snooze ls
 bin/snooze status
 
 # Replace this example PR URL with your own open PR.

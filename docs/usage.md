@@ -298,7 +298,7 @@ resume that review later from the same terminal.
 
 ```sh
 snooze add http://sara-mac:8284           # once per colleague, no secret needed
-snooze reviewers                          # who you have added
+snooze ls                                 # who you have added (also: servers, reviewers, peers)
 snooze status                             # who can take work right now
 snooze review https://github.com/o/r/pull/7
 snooze resume 01a06b8a/job-9f8e           # after the author replies
